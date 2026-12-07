@@ -1,0 +1,24 @@
+version: 2
+
+# Modelos intermediarios sao "private": so podem ser referenciados dentro do
+# proprio grupo/projeto. Materializados como ephemeral (CTEs injetadas nos
+# modelos consumidores), exceto quando o custo de recomputar justifica tabela.
+
+models:
+  - name: int_lancamentos_convertidos
+    description: >
+      Lancamentos validos (sem cancelados), convertidos para BRL via ASOF JOIN na
+      cotacao de venda vigente na data de competencia, com sinais para partidas
+      dobradas e para a DRE.
+
+  - name: int_planejamento_mensal
+    description: >
+      Valores de orcamento e forecast das versoes aprovadas, com a conta traduzida
+      para o padrao do ERP e o valor convertido para a convencao de sinais da DRE.
+
+  - name: int_posicao_faturas_data_base
+    description: >
+      Posicao de cada fatura em aberto em cada fim de mes (fotografia historica da
+      carteira). Base do aging, da PDD gerencial e dos indicadores de cobranca.
+    config:
+      materialized: table

@@ -1,0 +1,183 @@
+version: 2
+
+# Documentacao e testes da camada staging.
+# Regra: testes de integridade basica (unicidade, nulos, dominios) ficam aqui,
+# o mais perto possivel da origem, para falhar cedo.
+
+models:
+  - name: stg_erp__plano_contas
+    description: Plano de contas do ERP, limpo e tipado.
+    columns:
+      - name: conta_id
+        description: "{{ doc('conta_id') }}"
+        data_tests: [unique, not_null]
+      - name: conta_codigo_compacto
+        description: Codigo da conta sem pontos, usado pelo sistema de planejamento.
+        data_tests: [unique, not_null]
+      - name: natureza
+        description: "{{ doc('natureza') }}"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["D", "C"]
+      - name: conta_de_resultado
+        description: Verdadeiro para contas que compoem a DRE (receitas, custos, despesas, financeiro e tributos).
+
+  - name: stg_erp__centros_custo
+    description: Centros de custo do ERP.
+    columns:
+      - name: centro_custo_id
+        description: "{{ doc('centro_custo_id') }}"
+        data_tests: [unique, not_null]
+      - name: unidade_negocio_id
+        description: "{{ doc('unidade_negocio_id') }}"
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["UN-DIST", "UN-SERV", "UN-CORP"]
+
+  - name: stg_erp__lancamentos
+    description: Linhas do razao contabil, incluindo canceladas (flag is_cancelado).
+    columns:
+      - name: lancamento_linha_id
+        description: Chave da linha (lancamento_id + numero da linha).
+        data_tests: [unique, not_null]
+      - name: conta_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_erp__plano_contas')
+                field: conta_id
+      - name: centro_custo_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_erp__centros_custo')
+                field: centro_custo_id
+      - name: moeda
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["BRL", "USD"]
+      - name: valor_original
+        description: Valor na moeda original do documento (sempre positivo).
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+
+  - name: stg_cob__clientes
+    description: Cadastro de clientes tratado.
+    columns:
+      - name: cliente_id
+        description: "{{ doc('cliente_id') }}"
+        data_tests: [unique, not_null]
+      - name: cnpj
+        description: "{{ doc('cnpj') }}"
+        data_tests:
+          - not_null
+          - unique
+          - cnpj_valido
+      - name: razao_social
+        description: >
+          Razao social sem espacos repetidos. Unica por cliente: o gerador ja
+          descarta nomes repetidos ignorando caixa, acento, pontuacao e sufixo
+          societario, e este teste garante a unicidade na camada tratada.
+        data_tests:
+          - not_null
+          - unique
+      - name: rating_credito
+        description: "{{ doc('rating_credito') }}"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["A", "B", "C", "D", "NR"]
+      - name: uf
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "= upper(uf) and length(uf) = 2"
+
+  - name: stg_cob__faturas
+    description: Faturas deduplicadas (versao mais recente de cada titulo).
+    columns:
+      - name: fatura_id
+        description: "{{ doc('fatura_id') }}"
+        data_tests: [unique, not_null]
+      - name: cliente_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_cob__clientes')
+                field: cliente_id
+      - name: data_vencimento
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= data_emissao"
+
+  - name: stg_cob__recebimentos
+    description: Recebimentos e baixas por perda.
+    columns:
+      - name: recebimento_id
+        data_tests: [unique, not_null]
+      - name: fatura_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_cob__faturas')
+                field: fatura_id
+      - name: tipo_recebimento
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["PAGAMENTO", "BAIXA_PERDA"]
+
+  - name: stg_plan__versoes
+    description: Versoes de planejamento.
+    columns:
+      - name: versao_id
+        description: "{{ doc('versao_id') }}"
+        data_tests: [unique, not_null]
+      - name: cenario
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["ORCAMENTO", "FORECAST"]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["APROVADO", "RASCUNHO"]
+
+  - name: stg_plan__valores
+    description: Valores planejados na natureza da conta.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["versao_id", "mes_referencia", "conta_codigo_compacto", "centro_custo_id"]
+    columns:
+      - name: versao_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_plan__versoes')
+                field: versao_id
+
+  - name: stg_mkt__cambio
+    description: Cotacoes diarias de cambio.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["data_cotacao", "moeda"]
+    columns:
+      - name: taxa_venda
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 3
+                max_value: 9

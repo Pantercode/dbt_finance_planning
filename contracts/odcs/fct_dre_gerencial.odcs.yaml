@@ -1,0 +1,143 @@
+# =============================================================================
+# Data contract (Open Data Contract Standard - ODCS v3) - DRE gerencial
+# =============================================================================
+# Este e o contrato "de negocio" entre o time de dados (produtor) e os
+# consumidores (FP&A, Controladoria, Diretoria). Ele complementa o contrato
+# tecnico do dbt (contract.enforced no yml do modelo):
+#
+#   dbt contract   -> garante, no momento do build, nomes/tipos/constraints
+#   ODCS contract  -> documenta semantica, SLA, responsaveis, regras de
+#                     qualidade e politica de mudanca, em formato padrao de
+#                     mercado, legivel por catalogos e ferramentas de governanca
+#
+# O script scripts/check_odcs_contracts.py verifica que os dois contratos estao
+# sincronizados (mesmas colunas, tipos e obrigatoriedade). Ele roda no CI e no
+# Airflow, antes da etapa WRITE.
+# =============================================================================
+
+apiVersion: v3.0.2
+kind: DataContract
+id: 5f0b6b3e-6f1a-4c4c-9a51-dre000000001
+name: dre_gerencial_realizada
+version: 1.0.0
+status: active
+domain: financas
+dataProduct: fpa_resultados
+tenant: aurora
+
+description:
+  purpose: >
+    Disponibilizar o resultado realizado (regime de competencia) por mes, conta
+    contabil e centro de custo, na estrutura da DRE gerencial.
+  usage: >
+    Fonte oficial para DRE gerencial, analises de margem, rateios e para a
+    comparacao com orcamento e forecast.
+  limitations: >
+    Nao contem ajustes de consolidacao nem eliminacoes intercompany. Meses so sao
+    considerados definitivos apos o fechamento contabil (dia util 5 do mes seguinte).
+
+team:
+  - username: fpa
+    role: owner
+    name: Time de FP&A
+  - username: dados
+    role: data_engineer
+    name: Engenharia de Dados Financeiros
+
+support:
+  - channel: "#fpa-dados"
+    tool: slack
+    url: https://chat.aurora.example/fpa-dados
+
+schema:
+  - name: fct_dre_gerencial
+    physicalName: marts.fct_dre_gerencial
+    physicalType: table
+    businessName: DRE gerencial realizada
+    description: Grao mes de competencia x conta x centro de custo.
+    properties:
+      - name: dre_sk
+        logicalType: string
+        physicalType: varchar
+        required: true
+        primaryKey: true
+        description: Chave substituta do grao.
+      - name: mes_competencia
+        logicalType: date
+        physicalType: date
+        required: true
+        description: Primeiro dia do mes de competencia.
+      - name: ano
+        logicalType: integer
+        physicalType: integer
+        required: false
+      - name: conta_id
+        logicalType: string
+        physicalType: varchar
+        required: true
+        description: Conta contabil (plano de contas do ERP).
+      - name: centro_custo_id
+        logicalType: string
+        physicalType: varchar
+        required: true
+      - name: unidade_negocio_id
+        logicalType: string
+        physicalType: varchar
+        required: false
+      - name: linha_dre_id
+        logicalType: string
+        physicalType: varchar
+        required: true
+        description: Linha da DRE gerencial (de-para mantido pelo FP&A).
+      - name: valor_brl
+        logicalType: number
+        physicalType: decimal(18,2)
+        required: false
+        description: Valor em BRL. Receitas positivas, custos e despesas negativos.
+      - name: qtd_lancamentos
+        logicalType: integer
+        physicalType: bigint
+        required: false
+
+    quality:
+      - type: sql
+        description: A DRE concilia com o razao contabil por mes e conta.
+        dimension: accuracy
+        query: "dbt test: assert_dre_concilia_com_razao"
+        mustBe: 0
+      - type: sql
+        description: O lucro liquido do relatorio e igual a soma das contas de resultado.
+        dimension: consistency
+        query: "dbt test: assert_rpt_dre_lucro_liquido_igual_soma_contas"
+        mustBe: 0
+      - type: library
+        description: Margens mensais plausiveis (Great Expectations, suite dre_margens).
+        dimension: validity
+        rule: expectationSuite
+        implementation: quality/expectativas/rpt_dre_margens.yml
+
+slaProperties:
+  - property: frequency
+    value: 1
+    unit: d
+  - property: latency
+    value: 6
+    unit: h
+    element: fct_dre_gerencial.mes_competencia
+  - property: retention
+    value: 10
+    unit: y
+
+price:
+  priceAmount: 0
+  priceCurrency: BRL
+  priceUnit: megabyte
+
+customProperties:
+  - property: politicaDeMudanca
+    value: >
+      Mudancas incompativeis (remocao ou renomeacao de coluna, mudanca de tipo ou
+      de grao) exigem nova versao do modelo dbt (versions) com periodo de
+      convivencia minimo de 90 dias e aviso no canal de suporte.
+  - property: convencaoDeSinais
+    value: receitas positivas, custos e despesas negativos

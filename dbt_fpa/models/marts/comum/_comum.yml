@@ -1,0 +1,53 @@
+version: 2
+
+models:
+  - name: dim_calendario
+    description: >
+      Calendario corporativo diario. Base do time spine do MetricFlow e de todas
+      as datas-base de fechamento.
+    access: public
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: data
+        data_type: date
+        description: Dia do calendario.
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: ano
+        data_type: integer
+      - name: trimestre
+        data_type: integer
+      - name: mes
+        data_type: integer
+      - name: ano_mes
+        data_type: varchar
+        description: Ano e mes no formato AAAA-MM.
+      - name: primeiro_dia_mes
+        data_type: date
+      - name: ultimo_dia_mes
+        data_type: date
+      - name: nome_mes
+        data_type: varchar
+      - name: dia_semana_iso
+        data_type: integer
+        description: 1 = segunda-feira ... 7 = domingo.
+      - name: dia_util
+        data_type: boolean
+        description: Verdadeiro de segunda a sexta (feriados nao sao tratados).
+      - name: fim_de_mes
+        data_type: boolean
+        description: Verdadeiro no ultimo dia do mes (datas-base de fechamento).
+
+  - name: metricflow_time_spine
+    description: Time spine diario exigido pelo MetricFlow.
+    access: public
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        granularity: day
+        data_tests: [unique, not_null]

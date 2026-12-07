@@ -1,0 +1,109 @@
+version: 2
+
+# =============================================================================
+# Fontes de dados (camada RAW)
+# =============================================================================
+# As fontes sao arquivos Parquet lidos diretamente pelo DuckDB (sem carga
+# previa), usando o recurso external_location do adaptador dbt-duckdb.
+# O diretorio raiz vem da variavel de ambiente FPA_RAW_DIR.
+#
+# O placeholder {name} e substituido pelo nome da tabela pelo adaptador.
+# =============================================================================
+
+sources:
+  # ---------------------------------------------------------------------------
+  - name: erp
+    description: >
+      Extracoes do ERP contabil: plano de contas, centros de custo e razao
+      (lancamentos em partidas dobradas). Os lancamentos sao particionados por
+      mes de carga no padrao Hive (ano_mes=AAAA-MM).
+    meta:
+      external_location: "read_parquet('{{ env_var('FPA_RAW_DIR', '../data/raw') }}/erp/{name}.parquet')"
+      sistema_origem: ERP contabil
+      responsavel: Controladoria
+    tables:
+      - name: plano_contas
+        description: Plano de contas contabil (somente contas analiticas).
+        columns:
+          - name: conta_id
+            data_tests: [unique, not_null]
+
+      - name: centros_custo
+        description: Centros de custo e a unidade de negocio a que pertencem.
+        columns:
+          - name: centro_custo_id
+            data_tests: [unique, not_null]
+
+      - name: lancamentos
+        description: >
+          Razao contabil. Cada lancamento possui exatamente duas linhas (debito e
+          credito) com o mesmo valor. Linhas com status CANCELADO sao rascunhos
+          descartados e nao produzem efeito contabil.
+        meta:
+          external_location: >-
+            read_parquet('{{ env_var('FPA_RAW_DIR', '../data/raw') }}/erp/lancamentos/*/*.parquet',
+            hive_partitioning = true, filename = true)
+        loaded_at_field: _carregado_em
+        config:
+          freshness:
+            warn_after: {count: 7, period: day}
+            error_after: {count: 35, period: day}
+        columns:
+          - name: lancamento_id
+            data_tests: [not_null]
+          - name: tipo_movimento
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["D", "C"]
+          - name: status
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["POSTADO", "CANCELADO"]
+
+  # ---------------------------------------------------------------------------
+  - name: cobranca
+    description: Sistema de credito e cobranca (contas a receber).
+    meta:
+      external_location: "read_parquet('{{ env_var('FPA_RAW_DIR', '../data/raw') }}/cobranca/{name}.parquet')"
+      sistema_origem: Sistema de cobranca
+      responsavel: Credito e Cobranca
+    tables:
+      - name: clientes
+        description: Cadastro de clientes, rating de credito e prazo padrao.
+      - name: faturas
+        description: >
+          Titulos a receber emitidos. A extracao pode trazer o mesmo titulo mais
+          de uma vez (reextracao); a staging mantem a versao mais recente.
+      - name: recebimentos
+        description: >
+          Liquidacoes de titulos. tipo_recebimento = PAGAMENTO (entrada de caixa)
+          ou BAIXA_PERDA (titulo considerado incobravel e baixado contra perdas).
+
+  # ---------------------------------------------------------------------------
+  - name: planejamento
+    description: >
+      Ferramenta de planejamento financeiro (orcamento anual e rolling forecast).
+      Os valores sao exportados na natureza da conta (sempre positivos para
+      receitas e despesas) e com o codigo da conta sem pontos.
+    meta:
+      external_location: "read_parquet('{{ env_var('FPA_RAW_DIR', '../data/raw') }}/planejamento/{name}.parquet')"
+      sistema_origem: Ferramenta de planejamento
+      responsavel: FP&A
+    tables:
+      - name: versoes
+        description: Cadastro de versoes de planejamento (orcamento e forecasts).
+      - name: valores
+        description: Valores planejados por versao, mes, conta e centro de custo.
+
+  # ---------------------------------------------------------------------------
+  - name: mercado
+    description: Dados de mercado (cotacoes de cambio diarias, dias uteis).
+    meta:
+      external_location: "read_parquet('{{ env_var('FPA_RAW_DIR', '../data/raw') }}/mercado/{name}.parquet')"
+      sistema_origem: Provedor de dados de mercado
+      responsavel: Tesouraria
+    tables:
+      - name: cambio
+        description: Cotacao de compra e venda por moeda e data.

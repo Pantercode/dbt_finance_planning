@@ -1,0 +1,33 @@
+# Artefatos do dbt
+dbt_fpa/target/
+dbt_fpa/dbt_packages/
+dbt_fpa/logs/
+dbt_fpa/package-lock.yml
+
+# Dados gerados e bancos locais
+data/raw/
+warehouse/
+exports/
+*.duckdb
+*.duckdb.wal
+
+# Great Expectations (contexto efemero, mas por garantia)
+gx/
+quality/gx/
+
+# Airflow local
+airflow/logs/
+airflow/*.cfg
+airflow/*.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Ambiente
+.env
+.idea/
+.DS_Store

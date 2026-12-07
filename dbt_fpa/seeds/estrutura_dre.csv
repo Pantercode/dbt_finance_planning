@@ -1,0 +1,16 @@
+linha_dre_id,ordem,descricao,tipo_linha,destaque
+RECEITA_BRUTA,10,Receita Bruta,analitica,false
+DEDUCOES,20,(-) Deducoes da Receita,analitica,false
+RECEITA_LIQUIDA,30,Receita Liquida,subtotal,true
+CUSTOS,40,(-) Custos dos Produtos e Servicos,analitica,false
+LUCRO_BRUTO,50,Lucro Bruto,subtotal,true
+DESPESAS_COMERCIAIS,60,(-) Despesas Comerciais,analitica,false
+DESPESAS_ADMINISTRATIVAS,70,(-) Despesas Administrativas,analitica,false
+PERDAS_CREDITO,75,(-) Perdas com Creditos,analitica,false
+EBITDA,80,EBITDA,subtotal,true
+DEPRECIACAO_AMORTIZACAO,90,(-) Depreciacao e Amortizacao,analitica,false
+EBIT,100,EBIT (Resultado Operacional),subtotal,true
+RESULTADO_FINANCEIRO,110,(+/-) Resultado Financeiro,analitica,false
+LAIR,120,Lucro Antes do IR e CSLL,subtotal,true
+IR_CSLL,130,(-) IRPJ e CSLL,analitica,false
+LUCRO_LIQUIDO,140,Lucro Liquido,subtotal,true

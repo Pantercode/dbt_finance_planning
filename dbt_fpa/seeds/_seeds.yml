@@ -1,0 +1,91 @@
+version: 2
+
+# Seeds sao tabelas de parametrizacao mantidas pelo time de FP&A no proprio
+# repositorio (versionadas e revisadas via pull request). Elas NAO sao dados
+# transacionais: representam decisoes gerenciais (estrutura da DRE, de-para de
+# contas, politica de provisao para devedores duvidosos).
+
+seeds:
+  - name: estrutura_dre
+    description: >
+      Linhas da DRE gerencial, na ordem de apresentacao. Linhas "analitica"
+      recebem valores de contas contabeis; linhas "subtotal" sao calculadas pela
+      soma dos componentes definidos em composicao_dre.
+    columns:
+      - name: linha_dre_id
+        description: Identificador estavel da linha da DRE.
+        data_tests: [unique, not_null]
+      - name: ordem
+        description: Ordem de exibicao (crescente).
+        data_tests: [unique, not_null]
+      - name: descricao
+        description: Rotulo exibido nos relatorios.
+      - name: tipo_linha
+        description: "analitica (recebe contas) ou subtotal (soma de linhas analiticas)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["analitica", "subtotal"]
+      - name: destaque
+        description: Indica se a linha deve ser destacada (negrito) nos relatorios.
+
+  - name: composicao_dre
+    description: >
+      Composicao de cada linha da DRE em termos de linhas analiticas. Como o
+      sinal ja esta embutido nos valores (receitas positivas, despesas negativas),
+      todo subtotal e uma soma simples dos seus componentes. Linhas analiticas
+      apontam para si mesmas, o que permite calcular todas as linhas com um unico
+      join.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["linha_dre_id", "componente_linha_dre_id"]
+    columns:
+      - name: linha_dre_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('estrutura_dre')
+                field: linha_dre_id
+      - name: componente_linha_dre_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('estrutura_dre')
+                field: linha_dre_id
+
+  - name: de_para_conta_dre
+    description: >
+      De-para gerencial entre a conta contabil (plano de contas do ERP) e a linha
+      da DRE gerencial. Toda conta de resultado precisa estar mapeada; o teste
+      assert_contas_resultado_mapeadas garante isso.
+    columns:
+      - name: conta_id
+        data_tests: [unique, not_null]
+      - name: linha_dre_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('estrutura_dre')
+                field: linha_dre_id
+
+  - name: faixas_aging
+    description: >
+      Politica de credito: faixas de vencimento do aging e percentual de provisao
+      para devedores duvidosos (PDD) por faixa, no espirito da perda esperada
+      do CPC 48 / IFRS 9 (matriz de provisao simplificada).
+    columns:
+      - name: faixa_aging_id
+        data_tests: [unique, not_null]
+      - name: dias_min
+        description: Limite inferior (inclusive) de dias de atraso. Negativo = a vencer.
+      - name: dias_max
+        description: Limite superior (inclusive) de dias de atraso.
+      - name: percentual_pdd
+        description: Percentual do saldo em aberto a ser provisionado.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1

@@ -1,0 +1,45 @@
+# =============================================================================
+# Suite GX: aging da carteira de recebiveis
+# =============================================================================
+
+suite: aging_carteira
+tabela: marts.fct_aging_carteira
+
+expectativas:
+  - tipo: ExpectTableRowCountToBeBetween
+    parametros: {min_value: 1000}
+    severidade: critica
+    descricao: Carteira historica com volume minimo de titulos
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: saldo_aberto, min_value: 0.01}
+    severidade: critica
+    descricao: Somente titulos com saldo positivo
+
+  - tipo: ExpectColumnPairValuesAToBeGreaterThanB
+    parametros: {column_A: valor_original, column_B: saldo_aberto, or_equal: true}
+    severidade: critica
+    descricao: Saldo em aberto nunca maior que o valor original
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: dias_atraso, min_value: -120, max_value: 370}
+    severidade: critica
+    descricao: Dias de atraso dentro da politica (baixa por perda em 365 dias)
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: percentual_pdd, min_value: 0, max_value: 1}
+    severidade: critica
+    descricao: Percentual de PDD entre 0 e 100%
+
+  - tipo: ExpectColumnValuesToBeInSet
+    parametros:
+      column: faixa_aging_id
+      value_set: [A_VENCER, VENCIDO_001_030, VENCIDO_031_060, VENCIDO_061_090,
+                  VENCIDO_091_180, VENCIDO_181_360, VENCIDO_360_MAIS]
+    severidade: critica
+    descricao: Faixas de aging conforme politica de credito
+
+  - tipo: ExpectColumnProportionOfUniqueValuesToBeBetween
+    parametros: {column: aging_sk, min_value: 1, max_value: 1}
+    severidade: critica
+    descricao: Chave do aging totalmente unica

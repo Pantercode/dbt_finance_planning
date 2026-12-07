@@ -1,0 +1,70 @@
+# =============================================================================
+# Data contract (ODCS v3) - Previsto x realizado (modelo versionado, v2)
+# Ver contracts/odcs/fct_dre_gerencial.odcs.yaml para a explicacao do formato.
+# =============================================================================
+
+apiVersion: v3.0.2
+kind: DataContract
+id: 5f0b6b3e-6f1a-4c4c-9a51-ovr000000002
+name: orcado_vs_realizado
+version: 2.0.0
+status: active
+domain: financas
+dataProduct: fpa_resultados
+tenant: aurora
+
+description:
+  purpose: >
+    Comparar realizado, orcamento anual e forecast vigente no mesmo grao, com
+    variacoes absolutas e percentuais e indicacao de favorabilidade.
+  usage: Reuniao mensal de resultados e revisao de forecast.
+  limitations: >
+    Meses nao fechados possuem realizado zero e variacoes nulas (use mes_fechado).
+    A versao 1 (sem forecast) esta depreciada e sera removida em 2027-06-30.
+
+team:
+  - username: fpa
+    role: owner
+    name: Time de FP&A
+
+schema:
+  - name: fct_orcado_vs_realizado_v2
+    physicalName: marts.fct_orcado_vs_realizado_v2
+    physicalType: table
+    businessName: Previsto x realizado
+    description: Grao mes x conta x centro de custo.
+    properties:
+      - {name: ovr_sk, logicalType: string, physicalType: varchar, required: true, primaryKey: true}
+      - {name: mes_referencia, logicalType: date, physicalType: date, required: true}
+      - {name: ano_fiscal, logicalType: integer, physicalType: integer, required: false}
+      - {name: conta_id, logicalType: string, physicalType: varchar, required: true}
+      - {name: centro_custo_id, logicalType: string, physicalType: varchar, required: true}
+      - {name: unidade_negocio_id, logicalType: string, physicalType: varchar, required: false}
+      - {name: linha_dre_id, logicalType: string, physicalType: varchar, required: false}
+      - {name: mes_fechado, logicalType: boolean, physicalType: boolean, required: false}
+      - {name: realizado_brl, logicalType: number, physicalType: "decimal(18,2)", required: false}
+      - {name: orcado_brl, logicalType: number, physicalType: "decimal(18,2)", required: false}
+      - {name: variacao_orcado_brl, logicalType: number, physicalType: "decimal(18,2)", required: false}
+      - {name: variacao_orcado_pct, logicalType: number, physicalType: double, required: false}
+      - {name: is_favoravel_orcado, logicalType: boolean, physicalType: boolean, required: false}
+      - {name: forecast_versao_id, logicalType: string, physicalType: varchar, required: false}
+      - {name: forecast_brl, logicalType: number, physicalType: "decimal(18,2)", required: false}
+      - {name: variacao_forecast_brl, logicalType: number, physicalType: "decimal(18,2)", required: false}
+      - {name: variacao_forecast_pct, logicalType: number, physicalType: double, required: false}
+
+    quality:
+      - type: sql
+        description: Meses realizados dentro do forecast sao iguais ao razao.
+        dimension: consistency
+        query: "dbt test: assert_forecast_meses_fechados_iguais_ao_realizado"
+        mustBe: 0
+      - type: library
+        description: Atingimento de receita plausivel (Great Expectations).
+        dimension: validity
+        rule: expectationSuite
+        implementation: quality/expectativas/fct_orcado_vs_realizado.yml
+
+slaProperties:
+  - property: frequency
+    value: 1
+    unit: d

@@ -1,0 +1,65 @@
+# =============================================================================
+# Suite GX: DRE gerencial realizada
+# =============================================================================
+# Formato do arquivo (lido por quality/run_audit.py):
+#   suite        nome da suite
+#   tabela       esquema.tabela no banco de auditoria
+#   consulta     (opcional) SQL alternativo para montar o dataframe validado
+#   expectativas lista de expectativas do GX Core 1.x:
+#       tipo        nome da classe em great_expectations.expectations
+#       parametros  argumentos da classe
+#       severidade  critica (bloqueia a publicacao) | alerta (apenas registra)
+#       descricao   texto exibido no relatorio de auditoria
+# =============================================================================
+
+suite: dre_gerencial
+tabela: marts.fct_dre_gerencial
+
+expectativas:
+  - tipo: ExpectTableRowCountToBeBetween
+    parametros: {min_value: 300, max_value: 500000}
+    severidade: critica
+    descricao: Volume de linhas da DRE dentro do esperado
+
+  - tipo: ExpectTableColumnsToMatchSet
+    parametros:
+      column_set: [dre_sk, mes_competencia, ano, conta_id, centro_custo_id, unidade_negocio_id,
+                   linha_dre_id, valor_brl, qtd_lancamentos]
+      exact_match: true
+    severidade: critica
+    descricao: Colunas identicas ao contrato publicado
+
+  - tipo: ExpectColumnValuesToBeInSet
+    parametros:
+      column: linha_dre_id
+      value_set: [RECEITA_BRUTA, DEDUCOES, CUSTOS, DESPESAS_COMERCIAIS, DESPESAS_ADMINISTRATIVAS,
+                  PERDAS_CREDITO, DEPRECIACAO_AMORTIZACAO, RESULTADO_FINANCEIRO, IR_CSLL]
+    severidade: critica
+    descricao: Somente linhas analiticas da DRE
+
+  - tipo: ExpectCompoundColumnsToBeUnique
+    parametros: {column_list: [mes_competencia, conta_id, centro_custo_id]}
+    severidade: critica
+    descricao: Grao mes x conta x centro de custo unico
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: valor_brl, min_value: -20000000, max_value: 20000000}
+    severidade: critica
+    descricao: Nenhum valor individual absurdo (acima de R$ 20 milhoes)
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: valor_brl, min_value: 0.01, row_condition: 'linha_dre_id == "RECEITA_BRUTA"',
+                 condition_parser: pandas}
+    severidade: critica
+    descricao: Receita bruta sempre positiva
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: valor_brl, max_value: 0, row_condition: 'linha_dre_id == "CUSTOS"',
+                 condition_parser: pandas}
+    severidade: critica
+    descricao: Custos sempre negativos (convencao de sinais)
+
+  - tipo: ExpectColumnDistinctValuesToContainSet
+    parametros: {column: unidade_negocio_id, value_set: [UN-DIST, UN-SERV, UN-CORP]}
+    severidade: alerta
+    descricao: Todas as unidades de negocio presentes

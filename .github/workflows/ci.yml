@@ -1,0 +1,65 @@
+# =============================================================================
+# Integracao continua: executa o pipeline Write-Audit-Publish completo em cada
+# pull request e push na main. Se qualquer contrato, teste dbt, unit test,
+# expectativa critica do GX ou validacao do MetricFlow falhar, o CI falha.
+# =============================================================================
+
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pipeline-wap:
+    name: Pipeline WAP (dbt + GX + MetricFlow)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FPA_RAW_DIR: ${{ github.workspace }}/data/raw
+      FPA_WAREHOUSE_DIR: ${{ github.workspace }}/warehouse
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+      GX_ANALYTICS_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: docker/requirements-dbt.txt
+
+      - name: Instalar dependencias
+        run: pip install -r docker/requirements-dbt.txt
+
+      - name: Pipeline completo (dados, contratos, write, audit, publish, semantica)
+        run: RUN_ID="ci__${{ github.run_id }}" bash scripts/wap_pipeline.sh
+
+      - name: Publicar relatorio de auditoria no resumo do job
+        if: always()
+        run: cat warehouse/relatorios_auditoria/*.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Guardar artefatos (manifest, relatorios)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: artefatos-fpa
+          path: |
+            dbt_fpa/target/manifest.json
+            dbt_fpa/target/run_results.json
+            warehouse/relatorios_auditoria/
+
+  dags:
+    name: Sintaxe das DAGs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m py_compile airflow/dags/*.py scripts/*.py quality/*.py

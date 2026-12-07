@@ -1,0 +1,49 @@
+version: 2
+
+# =============================================================================
+# Exposures: consumidores dos dados (dashboards, planilhas, processos).
+# Aparecem no grafo de linhagem do `dbt docs` e permitem responder "quem e
+# afetado se eu mudar este modelo?" com `dbt ls --select +exposure:<nome>`.
+# =============================================================================
+
+exposures:
+  - name: painel_dre_gerencial
+    label: Painel de DRE Gerencial
+    type: dashboard
+    maturity: high
+    url: https://bi.aurora.example/dashboards/dre-gerencial
+    description: >
+      Painel mensal apresentado na reuniao de resultados: DRE com subtotais,
+      analise vertical e horizontal, e comparacao com orcamento e forecast.
+    depends_on:
+      - ref('rpt_dre_gerencial')
+      - ref('fct_orcado_vs_realizado')
+    owner:
+      name: Time de FP&A
+      email: fpa@aurora.example
+
+  - name: comite_credito_cobranca
+    label: Comite Mensal de Credito e Cobranca
+    type: analysis
+    maturity: medium
+    description: >
+      Pacote do comite de credito: aging por faixa, inadimplencia por rating,
+      PDD requerida versus perdas efetivas, DSO e CEI.
+    depends_on:
+      - ref('rpt_aging_resumo')
+      - ref('rpt_indicadores_cobranca')
+      - ref('fct_aging_carteira')
+    owner:
+      name: Time de Credito e Cobranca
+      email: credito@aurora.example
+
+  - name: revisao_forecast
+    label: Revisao Trimestral do Forecast
+    type: analysis
+    maturity: medium
+    description: Avaliacao da acuracia das versoes de forecast (WAPE, MAPE, vies).
+    depends_on:
+      - ref('rpt_acuracia_forecast')
+    owner:
+      name: Time de FP&A
+      email: fpa@aurora.example

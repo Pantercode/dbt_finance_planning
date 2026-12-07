@@ -1,0 +1,39 @@
+# =============================================================================
+# Suite GX: indicadores de credito e cobranca
+# =============================================================================
+# Os primeiros meses da serie nao tem historico suficiente (carteira em
+# formacao), por isso a consulta descarta os 3 primeiros meses.
+# =============================================================================
+
+suite: indicadores_cobranca
+tabela: reports.rpt_indicadores_cobranca
+consulta: |
+  select *
+  from reports.rpt_indicadores_cobranca
+  where data_base >= (select min(data_base) from reports.rpt_indicadores_cobranca) + interval 3 month
+
+expectativas:
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: inadimplencia_pct, min_value: 0, max_value: 0.45}
+    severidade: critica
+    descricao: Inadimplencia (vencido / carteira) abaixo de 45%
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: inadimplencia_90_pct, min_value: 0, max_value: 0.15}
+    severidade: alerta
+    descricao: Vencido acima de 90 dias abaixo de 15% da carteira
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: dso_dias, min_value: 20, max_value: 120}
+    severidade: alerta
+    descricao: DSO entre 20 e 120 dias
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: cei_pct, min_value: 0.5, max_value: 1.05}
+    severidade: alerta
+    descricao: CEI (eficacia de cobranca) entre 50% e 105%
+
+  - tipo: ExpectColumnPairValuesAToBeGreaterThanB
+    parametros: {column_A: carteira_total_brl, column_B: pdd_requerida_brl, or_equal: true}
+    severidade: critica
+    descricao: PDD nunca maior que a carteira

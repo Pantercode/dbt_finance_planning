@@ -1,0 +1,20 @@
+# =============================================================================
+# Ambiente virtual isolado do dbt (instalado em /opt/dbt-venv na imagem).
+# Separado do ambiente do Airflow para evitar conflitos de dependencias.
+# Versoes validadas em conjunto em 2026-12 (Python 3.12).
+# =============================================================================
+
+# Transformacao
+dbt-core==1.12.8
+dbt-duckdb==1.11.1
+duckdb==2.0.1
+
+# Semantic Layer (CLI `mf`)
+dbt-metricflow==0.16.0
+metricflow==0.214.0
+
+# Qualidade de dados (etapa AUDIT)
+great_expectations==1.25.0
+pandas==3.1.2
+pyarrow>=18
+pyyaml>=6

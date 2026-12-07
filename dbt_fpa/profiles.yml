@@ -1,0 +1,37 @@
+# =============================================================================
+# Perfis de conexao do dbt com o DuckDB
+# =============================================================================
+# Cada target aponta para um ARQUIVO DuckDB diferente. Isso e a base do padrao
+# Write-Audit-Publish (ver docs/05_write_audit_publish.md):
+#
+#   audit -> onde o dbt escreve (WRITE) e onde os testes e o Great Expectations
+#            auditam (AUDIT). Nenhum consumidor le deste banco.
+#   prod  -> so recebe dados pela macro wap_publicar (PUBLISH), que copia as
+#            tabelas auditadas dentro de uma unica transacao.
+#   dev   -> sandbox de desenvolvimento.
+#
+# O nome do database no dbt e o nome do arquivo sem extensao
+# (fpa_audit, fpa_prod, fpa_dev). O diretorio vem de FPA_WAREHOUSE_DIR.
+# =============================================================================
+
+fpa:
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('FPA_WAREHOUSE_DIR', '../warehouse') }}/fpa_dev.duckdb"
+      threads: 4
+      settings:
+        preserve_insertion_order: false
+
+    audit:
+      type: duckdb
+      path: "{{ env_var('FPA_WAREHOUSE_DIR', '../warehouse') }}/fpa_audit.duckdb"
+      threads: 4
+      settings:
+        preserve_insertion_order: false
+
+    prod:
+      type: duckdb
+      path: "{{ env_var('FPA_WAREHOUSE_DIR', '../warehouse') }}/fpa_prod.duckdb"
+      threads: 1

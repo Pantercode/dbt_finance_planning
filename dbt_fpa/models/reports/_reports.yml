@@ -1,0 +1,80 @@
+version: 2
+
+# =============================================================================
+# Reports: tabelas prontas para consumo por BI, planilhas e apresentacoes.
+# =============================================================================
+
+models:
+  - name: rpt_dre_gerencial
+    description: >
+      DRE gerencial formatada (com subtotais) por mes e cenario (REALIZADO,
+      ORCADO, FORECAST_VIGENTE), com acumulado no ano, analise vertical e
+      analise horizontal contra o realizado do ano anterior.
+    access: public
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["cenario", "mes_referencia", "linha_dre_id"]
+    columns:
+      - name: rpt_sk
+        data_tests: [unique, not_null]
+      - name: cenario
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["REALIZADO", "ORCADO", "FORECAST_VIGENTE"]
+      - name: valor_brl
+        description: "{{ doc('convencao_sinais_dre') }}"
+      - name: analise_vertical_pct
+        description: Valor da linha dividido pela receita liquida do mesmo mes e cenario.
+      - name: analise_horizontal_pct
+        description: Variacao contra o realizado do mesmo mes do ano anterior.
+
+  - name: rpt_aging_resumo
+    description: Aging por faixa em cada data-base (grade densa), com PDD e participacao.
+    access: public
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["data_base", "faixa_aging_id"]
+    columns:
+      - name: aging_resumo_sk
+        data_tests: [unique, not_null]
+      - name: saldo_aberto_brl
+        data_tests:
+          - conciliacao_entre_modelos:
+              name: assert_aging_resumo_concilia_com_detalhe
+              arguments:
+                modelo_comparacao: ref('fct_aging_carteira')
+                coluna_comparacao: saldo_aberto
+                agrupar_por: ["data_base"]
+
+  - name: rpt_indicadores_cobranca
+    description: Indicadores mensais de credito e cobranca (inadimplencia, PDD, DSO, CEI).
+    access: public
+    columns:
+      - name: data_base
+        data_tests: [unique, not_null]
+      - name: inadimplencia_pct
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: dso_dias
+        description: "{{ doc('dso') }}"
+      - name: cei_pct
+        description: "{{ doc('cei') }}"
+
+  - name: rpt_acuracia_forecast
+    description: WAPE, MAPE e vies de cada versao de forecast por linha da DRE.
+    access: public
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["versao_id", "linha_dre_id"]
+    columns:
+      - name: wape
+        description: Weighted Absolute Percentage Error (erro absoluto / realizado absoluto).
+      - name: vies_pct
+        description: Positivo = forecast otimista; negativo = conservador.

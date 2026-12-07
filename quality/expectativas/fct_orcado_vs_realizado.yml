@@ -1,0 +1,43 @@
+# =============================================================================
+# Suite GX: previsto x realizado e acuracia do forecast
+# =============================================================================
+# Pivota por mes para checar a aderencia agregada. Desvios grandes nao sao
+# "erro de dado" por si so, mas sinalizam que o numero precisa de comentario
+# gerencial antes de ir para a diretoria.
+# =============================================================================
+
+suite: orcado_vs_realizado
+tabela: marts.fct_orcado_vs_realizado_v2
+consulta: |
+  select
+      mes_referencia,
+      sum(realizado_brl) filter (where linha_dre_id in ('RECEITA_BRUTA', 'DEDUCOES')) as receita_liquida_realizada,
+      sum(orcado_brl)    filter (where linha_dre_id in ('RECEITA_BRUTA', 'DEDUCOES')) as receita_liquida_orcada,
+      sum(realizado_brl) filter (where linha_dre_id in ('RECEITA_BRUTA', 'DEDUCOES'))
+        / nullif(sum(orcado_brl) filter (where linha_dre_id in ('RECEITA_BRUTA', 'DEDUCOES')), 0)
+                                                                                     as atingimento_receita,
+      count(distinct forecast_versao_id)                                             as qtd_versoes_forecast
+  from marts.fct_orcado_vs_realizado_v2
+  where mes_fechado
+  group by mes_referencia
+
+expectativas:
+  - tipo: ExpectColumnValuesToNotBeNull
+    parametros: {column: receita_liquida_orcada}
+    severidade: critica
+    descricao: Todo mes fechado possui orcamento de receita
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: atingimento_receita, min_value: 0.6, max_value: 1.4}
+    severidade: critica
+    descricao: Atingimento de receita entre 60% e 140% (fora disso, suspeita de carga)
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: atingimento_receita, min_value: 0.85, max_value: 1.15}
+    severidade: alerta
+    descricao: Atingimento de receita entre 85% e 115% (desvio que exige comentario)
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: qtd_versoes_forecast, min_value: 0, max_value: 1}
+    severidade: critica
+    descricao: No maximo um forecast vigente por mes

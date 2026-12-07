@@ -1,0 +1,58 @@
+# =============================================================================
+# Suite GX: plausibilidade das margens da DRE realizada
+# =============================================================================
+# A consulta pivota a DRE para uma linha por mes com as margens. As faixas
+# refletem o historico do negocio; uma margem fora delas nao e necessariamente
+# erro, mas exige explicacao antes do fechamento ser divulgado (por isso parte
+# das expectativas e "alerta").
+# =============================================================================
+
+suite: dre_margens
+tabela: reports.rpt_dre_gerencial
+consulta: |
+  select
+      mes_referencia,
+      max(case when linha_dre_id = 'RECEITA_LIQUIDA' then valor_brl end)            as receita_liquida,
+      max(case when linha_dre_id = 'LUCRO_BRUTO' then analise_vertical_pct end)     as margem_bruta,
+      max(case when linha_dre_id = 'EBITDA' then analise_vertical_pct end)          as margem_ebitda,
+      max(case when linha_dre_id = 'LUCRO_LIQUIDO' then analise_vertical_pct end)   as margem_liquida,
+      max(case when linha_dre_id = 'DEDUCOES' then -analise_vertical_pct end)       as peso_deducoes
+  from reports.rpt_dre_gerencial
+  where cenario = 'REALIZADO'
+  group by mes_referencia
+
+expectativas:
+  - tipo: ExpectColumnValuesToNotBeNull
+    parametros: {column: receita_liquida}
+    severidade: critica
+    descricao: Todo mes realizado possui receita liquida
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: receita_liquida, min_value: 500000}
+    severidade: critica
+    descricao: Receita liquida mensal acima de R$ 500 mil
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: margem_bruta, min_value: 0.15, max_value: 0.60}
+    severidade: critica
+    descricao: Margem bruta mensal entre 15% e 60%
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: margem_ebitda, min_value: -0.15, max_value: 0.35}
+    severidade: alerta
+    descricao: Margem EBITDA mensal entre -15% e 35%
+
+  - tipo: ExpectColumnMeanToBeBetween
+    parametros: {column: margem_ebitda, min_value: -0.05, max_value: 0.25}
+    severidade: alerta
+    descricao: Margem EBITDA media do periodo plausivel
+
+  - tipo: ExpectColumnValuesToBeBetween
+    parametros: {column: peso_deducoes, min_value: 0.10, max_value: 0.30}
+    severidade: critica
+    descricao: Deducoes entre 10% e 30% da receita liquida (carga tributaria coerente)
+
+  - tipo: ExpectColumnStdevToBeBetween
+    parametros: {column: margem_bruta, max_value: 0.08}
+    severidade: alerta
+    descricao: Margem bruta estavel ao longo dos meses (desvio padrao baixo)

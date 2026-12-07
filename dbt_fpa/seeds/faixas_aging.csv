@@ -1,0 +1,8 @@
+faixa_aging_id,descricao,dias_min,dias_max,ordem,percentual_pdd
+A_VENCER,A vencer,-99999,0,1,0.0050
+VENCIDO_001_030,Vencido 1 a 30 dias,1,30,2,0.0200
+VENCIDO_031_060,Vencido 31 a 60 dias,31,60,3,0.0600
+VENCIDO_061_090,Vencido 61 a 90 dias,61,90,4,0.1500
+VENCIDO_091_180,Vencido 91 a 180 dias,91,180,5,0.3500
+VENCIDO_181_360,Vencido 181 a 360 dias,181,360,6,0.6500
+VENCIDO_360_MAIS,Vencido ha mais de 360 dias,361,99999,7,1.0000

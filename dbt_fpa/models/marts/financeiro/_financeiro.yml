@@ -1,0 +1,231 @@
+version: 2
+
+# =============================================================================
+# Marts financeiros (grupo fpa)
+# Todos com contrato aplicado: nomes e tipos de colunas sao garantidos e as
+# restricoes (not_null, primary_key) sao criadas fisicamente no DuckDB.
+# =============================================================================
+
+models:
+  # ---------------------------------------------------------------------------
+  - name: dim_conta
+    description: >
+      Plano de contas com a linha da DRE gerencial de cada conta de resultado.
+      Contas patrimoniais (ativo e passivo) ficam com linha_dre_id nula.
+    access: public
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - dbt_utils.expression_is_true:
+          name: assert_contas_resultado_mapeadas_na_dre
+          arguments:
+            expression: "not conta_de_resultado or linha_dre_id is not null"
+    columns:
+      - name: conta_id
+        data_type: varchar
+        description: "{{ doc('conta_id') }}"
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: conta_descricao
+        data_type: varchar
+      - name: natureza
+        data_type: varchar
+        description: "{{ doc('natureza') }}"
+      - name: grupo_contabil
+        data_type: varchar
+      - name: conta_sintetica
+        data_type: varchar
+      - name: conta_de_resultado
+        data_type: boolean
+      - name: linha_dre_id
+        data_type: varchar
+        description: "{{ doc('linha_dre_id') }}"
+      - name: linha_dre_descricao
+        data_type: varchar
+      - name: linha_dre_ordem
+        data_type: integer
+
+  # ---------------------------------------------------------------------------
+  - name: dim_centro_custo
+    description: Centros de custo e unidades de negocio.
+    access: public
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: centro_custo_id
+        data_type: varchar
+        description: "{{ doc('centro_custo_id') }}"
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: centro_custo_nome
+        data_type: varchar
+      - name: unidade_negocio_id
+        data_type: varchar
+        description: "{{ doc('unidade_negocio_id') }}"
+        constraints:
+          - type: not_null
+      - name: unidade_negocio_nome
+        data_type: varchar
+      - name: responsavel
+        data_type: varchar
+      - name: ativo
+        data_type: boolean
+
+  # ---------------------------------------------------------------------------
+  - name: fct_lancamentos_contabeis
+    description: >
+      Razao contabil valido (sem cancelados), em BRL, com sinais para partidas
+      dobradas e para a DRE. Incremental (delete+insert) com janela de lookback.
+    access: public
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: lancamento_linha_id
+        data_type: varchar
+        description: Chave unica da linha (lancamento_id + numero da linha).
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: lancamento_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: linha
+        data_type: integer
+      - name: data_lancamento
+        data_type: date
+        description: Data em que o lancamento foi registrado no ERP.
+      - name: data_competencia
+        data_type: date
+        description: "{{ doc('data_competencia') }}"
+        constraints:
+          - type: not_null
+      - name: mes_competencia
+        data_type: date
+        description: Primeiro dia do mes de competencia.
+        constraints:
+          - type: not_null
+      - name: conta_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_conta')
+                field: conta_id
+      - name: centro_custo_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_centro_custo')
+                field: centro_custo_id
+      - name: unidade_negocio_id
+        data_type: varchar
+      - name: tipo_movimento
+        data_type: varchar
+        description: D = debito, C = credito.
+      - name: moeda
+        data_type: varchar
+      - name: valor_original
+        data_type: decimal(18,2)
+        description: Valor na moeda do documento (positivo).
+      - name: taxa_cambio
+        data_type: decimal(10,4)
+        description: Taxa de venda vigente na data de competencia (1 para BRL).
+        constraints:
+          - type: not_null
+      - name: valor_brl
+        data_type: decimal(18,2)
+        description: Valor convertido para BRL (positivo).
+      - name: valor_movimento_assinado_brl
+        data_type: decimal(18,2)
+        description: Debito positivo, credito negativo. Soma zero por lancamento.
+        data_tests:
+          - soma_zero_por_grupo:
+              name: assert_partidas_dobradas_balanceadas
+              arguments:
+                agrupar_por: ["lancamento_id"]
+                tolerancia: 0.01
+      - name: valor_dre_brl
+        data_type: decimal(18,2)
+        description: "{{ doc('convencao_sinais_dre') }}"
+      - name: conta_de_resultado
+        data_type: boolean
+      - name: origem_lancamento
+        data_type: varchar
+        description: FATURAMENTO, COBRANCA, FECHAMENTO, FOLHA, CONTAS_A_PAGAR ou AJUSTE.
+      - name: documento_origem
+        data_type: varchar
+      - name: historico
+        data_type: varchar
+      - name: carregado_em
+        data_type: timestamp
+        description: Momento em que a linha foi carregada (controle incremental).
+
+  # ---------------------------------------------------------------------------
+  - name: fct_dre_gerencial
+    description: >
+      DRE gerencial realizada no grao mes x conta x centro de custo. A soma de
+      todas as linhas de um mes e o lucro liquido do mes.
+    access: public
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["mes_competencia", "conta_id", "centro_custo_id"]
+    columns:
+      - name: dre_sk
+        data_type: varchar
+        description: Chave substituta (hash de mes, conta e centro de custo).
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: mes_competencia
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: ano
+        data_type: integer
+      - name: conta_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: centro_custo_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: unidade_negocio_id
+        data_type: varchar
+      - name: linha_dre_id
+        data_type: varchar
+        description: "{{ doc('linha_dre_id') }}"
+        constraints:
+          - type: not_null
+      - name: valor_brl
+        data_type: decimal(18,2)
+        description: "{{ doc('convencao_sinais_dre') }}"
+        data_tests:
+          - conciliacao_entre_modelos:
+              name: assert_dre_concilia_com_razao
+              arguments:
+                modelo_comparacao: ref('fct_lancamentos_contabeis')
+                coluna_comparacao: valor_dre_brl
+                agrupar_por: ["mes_competencia", "conta_id"]
+                filtro_comparacao: conta_de_resultado
+      - name: qtd_lancamentos
+        data_type: bigint

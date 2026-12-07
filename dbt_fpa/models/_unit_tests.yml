@@ -1,0 +1,138 @@
+version: 2
+
+# =============================================================================
+# Unit tests do dbt
+# =============================================================================
+# Diferente dos data tests (que verificam os DADOS reais), unit tests verificam
+# a LOGICA do SQL com entradas pequenas e controladas, antes de materializar o
+# modelo. Rodam automaticamente no `dbt build` ou isoladamente com:
+#     dbt test --select test_type:unit
+# =============================================================================
+
+unit_tests:
+
+  # ---------------------------------------------------------------------------
+  - name: test_aging_classifica_faixas_e_calcula_pdd
+    description: >
+      Um titulo a vencer, um vencido ha 15 dias e um vencido ha 400 dias devem
+      cair nas faixas corretas, com PDD = saldo x percentual da faixa.
+    model: fct_aging_carteira
+    given:
+      - input: ref('int_posicao_faturas_data_base')
+        rows:
+          - {data_base: 2026-01-31, fatura_id: F1, cliente_id: C1, unidade_negocio_id: UN-DIST, centro_custo_id: CC-100,
+             data_emissao: 2026-01-20, data_vencimento: 2026-02-05, valor_bruto: 1000.00, valor_liquidado: 0, saldo_aberto: 1000.00, dias_atraso: -5}
+          - {data_base: 2026-01-31, fatura_id: F2, cliente_id: C1, unidade_negocio_id: UN-DIST, centro_custo_id: CC-100,
+             data_emissao: 2025-12-01, data_vencimento: 2026-01-16, valor_bruto: 1000.00, valor_liquidado: 500.00, saldo_aberto: 500.00, dias_atraso: 15}
+          - {data_base: 2026-01-31, fatura_id: F3, cliente_id: C2, unidade_negocio_id: UN-SERV, centro_custo_id: CC-200,
+             data_emissao: 2024-11-01, data_vencimento: 2024-12-27, valor_bruto: 200.00, valor_liquidado: 0, saldo_aberto: 200.00, dias_atraso: 400}
+      - input: ref('faixas_aging')
+        format: csv
+        rows: |
+          faixa_aging_id,descricao,dias_min,dias_max,ordem,percentual_pdd
+          A_VENCER,A vencer,-99999,0,1,0.0050
+          VENCIDO_001_030,Vencido 1 a 30 dias,1,30,2,0.0200
+          VENCIDO_360_MAIS,Vencido ha mais de 360 dias,361,99999,7,1.0000
+    expect:
+      rows:
+        - {fatura_id: F1, faixa_aging_id: A_VENCER, valor_pdd: 5.00, is_vencido: false}
+        - {fatura_id: F2, faixa_aging_id: VENCIDO_001_030, valor_pdd: 10.00, is_vencido: true}
+        - {fatura_id: F3, faixa_aging_id: VENCIDO_360_MAIS, valor_pdd: 200.00, is_vencido: true}
+
+  # ---------------------------------------------------------------------------
+  - name: test_dre_agrega_por_mes_conta_e_ignora_patrimoniais
+    description: >
+      A DRE deve somar os valores (ja assinados) por mes, conta e centro de custo
+      e ignorar contas patrimoniais.
+    model: fct_dre_gerencial
+    given:
+      - input: ref('fct_lancamentos_contabeis')
+        rows:
+          - {mes_competencia: 2026-03-01, conta_id: "3.1.01", centro_custo_id: CC-100, unidade_negocio_id: UN-DIST,
+             valor_dre_brl: 1000.00, conta_de_resultado: true}
+          - {mes_competencia: 2026-03-01, conta_id: "3.1.01", centro_custo_id: CC-100, unidade_negocio_id: UN-DIST,
+             valor_dre_brl: 500.00, conta_de_resultado: true}
+          - {mes_competencia: 2026-03-01, conta_id: "4.1.01", centro_custo_id: CC-100, unidade_negocio_id: UN-DIST,
+             valor_dre_brl: -800.00, conta_de_resultado: true}
+          - {mes_competencia: 2026-03-01, conta_id: "1.1.02", centro_custo_id: CC-100, unidade_negocio_id: UN-DIST,
+             valor_dre_brl: -1500.00, conta_de_resultado: false}
+      - input: ref('dim_conta')
+        rows:
+          - {conta_id: "3.1.01", linha_dre_id: RECEITA_BRUTA}
+          - {conta_id: "4.1.01", linha_dre_id: CUSTOS}
+          - {conta_id: "1.1.02", linha_dre_id: null}
+    expect:
+      rows:
+        - {conta_id: "3.1.01", linha_dre_id: RECEITA_BRUTA, valor_brl: 1500.00, qtd_lancamentos: 2}
+        - {conta_id: "4.1.01", linha_dre_id: CUSTOS, valor_brl: -800.00, qtd_lancamentos: 1}
+
+  # ---------------------------------------------------------------------------
+  - name: test_orcado_vs_realizado_variacao_e_favorabilidade
+    description: >
+      Receita acima do orcado e despesa abaixo do orcado sao ambas favoraveis
+      (variacao positiva). Mes nao fechado nao tem variacao calculada.
+    model: fct_orcado_vs_realizado
+    versions:
+      include: [2]
+    given:
+      - input: ref('fct_dre_gerencial')
+        rows:
+          - {mes_competencia: 2026-01-01, conta_id: "3.1.01", centro_custo_id: CC-100, valor_brl: 1100.00}
+          - {mes_competencia: 2026-01-01, conta_id: "5.2.02", centro_custo_id: CC-300, valor_brl: -90.00}
+      - input: ref('fct_planejamento')
+        rows:
+          - {versao_id: ORC-2026, cenario: ORCAMENTO, ano_fiscal: 2026, mes_referencia: 2026-01-01, conta_id: "3.1.01", centro_custo_id: CC-100, valor_brl: 1000.00}
+          - {versao_id: ORC-2026, cenario: ORCAMENTO, ano_fiscal: 2026, mes_referencia: 2026-01-01, conta_id: "5.2.02", centro_custo_id: CC-300, valor_brl: -100.00}
+          - {versao_id: ORC-2026, cenario: ORCAMENTO, ano_fiscal: 2026, mes_referencia: 2026-02-01, conta_id: "3.1.01", centro_custo_id: CC-100, valor_brl: 1000.00}
+      - input: ref('dim_versao_planejamento')
+        rows:
+          - {versao_id: ORC-2026, cenario: ORCAMENTO, ano_fiscal: 2026, is_forecast_vigente: false}
+      - input: ref('dim_conta')
+        rows:
+          - {conta_id: "3.1.01", linha_dre_id: RECEITA_BRUTA}
+          - {conta_id: "5.2.02", linha_dre_id: DESPESAS_ADMINISTRATIVAS}
+      - input: ref('dim_centro_custo')
+        rows:
+          - {centro_custo_id: CC-100, unidade_negocio_id: UN-DIST}
+          - {centro_custo_id: CC-300, unidade_negocio_id: UN-CORP}
+    expect:
+      rows:
+        - {mes_referencia: 2026-01-01, conta_id: "3.1.01", mes_fechado: true, variacao_orcado_brl: 100.00, is_favoravel_orcado: true}
+        - {mes_referencia: 2026-01-01, conta_id: "5.2.02", mes_fechado: true, variacao_orcado_brl: 10.00, is_favoravel_orcado: true}
+        - {mes_referencia: 2026-02-01, conta_id: "3.1.01", mes_fechado: false, variacao_orcado_brl: null, is_favoravel_orcado: null}
+
+  # ---------------------------------------------------------------------------
+  - name: test_rpt_dre_calcula_subtotais_pela_composicao
+    description: >
+      Receita liquida deve ser a soma de receita bruta e deducoes (com sinais
+      embutidos), e a analise vertical deve usar a receita liquida como base.
+    model: rpt_dre_gerencial
+    given:
+      - input: ref('fct_dre_gerencial')
+        rows:
+          - {mes_competencia: 2026-01-01, linha_dre_id: RECEITA_BRUTA, valor_brl: 1000.00}
+          - {mes_competencia: 2026-01-01, linha_dre_id: DEDUCOES, valor_brl: -200.00}
+      - input: ref('fct_planejamento')
+        rows: []
+      - input: ref('dim_versao_planejamento')
+        rows: []
+      - input: ref('estrutura_dre')
+        format: csv
+        rows: |
+          linha_dre_id,ordem,descricao,tipo_linha,destaque
+          RECEITA_BRUTA,10,Receita Bruta,analitica,false
+          DEDUCOES,20,Deducoes,analitica,false
+          RECEITA_LIQUIDA,30,Receita Liquida,subtotal,true
+      - input: ref('composicao_dre')
+        format: csv
+        rows: |
+          linha_dre_id,componente_linha_dre_id
+          RECEITA_BRUTA,RECEITA_BRUTA
+          DEDUCOES,DEDUCOES
+          RECEITA_LIQUIDA,RECEITA_BRUTA
+          RECEITA_LIQUIDA,DEDUCOES
+    expect:
+      rows:
+        - {linha_dre_id: RECEITA_BRUTA, valor_brl: 1000.00, analise_vertical_pct: 1.25}
+        - {linha_dre_id: DEDUCOES, valor_brl: -200.00, analise_vertical_pct: -0.25}
+        - {linha_dre_id: RECEITA_LIQUIDA, valor_brl: 800.00, analise_vertical_pct: 1.0}

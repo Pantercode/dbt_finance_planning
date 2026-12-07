@@ -1,0 +1,171 @@
+# =============================================================================
+# Ambiente local completo: Airflow 3 (LocalExecutor + Postgres) orquestrando
+# dbt + DuckDB + Great Expectations + MetricFlow.
+# =============================================================================
+# Subir:            docker compose up -d --build
+# Interface:        http://localhost:8080   (sem login: SimpleAuthManager, modo dev)
+# CLI do projeto:   docker compose run --rm fpa-cli bash
+# Docs do dbt:      docker compose --profile docs up -d dbt-docs  -> http://localhost:8081
+# Derrubar:         docker compose down        (mantem volumes)
+#                   docker compose down -v     (apaga banco do Airflow e warehouse)
+#
+# Volumes:
+#   ./ (bind)            -> codigo do projeto, DAGs, dados brutos e exports
+#   fpa_warehouse        -> arquivos DuckDB (volume nomeado: o lock de arquivo do
+#                           DuckDB e mais confiavel fora do bind mount do Windows/macOS)
+#   postgres_data        -> metadados do Airflow
+# =============================================================================
+
+x-airflow-common: &airflow-common
+  # A imagem e construida apenas pelo servico airflow-init (ver abaixo); os
+  # demais servicos reutilizam a mesma tag. Se varios servicos tivessem `build`,
+  # o compose tentaria exportar a mesma tag em paralelo e falharia.
+  image: fpa-airflow:latest
+  pull_policy: never
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: "${AIRFLOW_FERNET_KEY:-}"
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/fpa/project/airflow/dags
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    AIRFLOW__API_AUTH__JWT_SECRET: "${AIRFLOW_JWT_SECRET:-fpa-dev-jwt-secret-troque-em-producao}"
+    AIRFLOW__CORE__DAGBAG_IMPORT_TIMEOUT: "120"
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    AIRFLOW__COSMOS__ENABLE_CACHE: "true"
+    AIRFLOW__COSMOS__PROPAGATE_LOGS: "false"
+    FPA_PROJECT_DIR: /opt/fpa/project
+    FPA_RAW_DIR: /opt/fpa/project/data/raw
+    FPA_WAREHOUSE_DIR: /opt/fpa/warehouse
+  volumes:
+    - ./:/opt/fpa/project
+    - fpa_warehouse:/opt/fpa/warehouse
+  depends_on: &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Inicializacao: migra o banco do Airflow, cria o pool de acesso exclusivo ao
+  # DuckDB de producao, instala os pacotes dbt e gera o manifest usado pelo
+  # Cosmos para renderizar a DAG.
+  airflow-init:
+    <<: *airflow-common
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    pull_policy: build
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -e
+        airflow db migrate
+        airflow pools set duckdb_prod 1 "Acesso exclusivo ao fpa_prod.duckdb (publish e relatorios)"
+        cd /opt/fpa/project/dbt_fpa
+        /opt/dbt-venv/bin/dbt deps --quiet
+        /opt/dbt-venv/bin/dbt parse --target audit --quiet
+        echo "Inicializacao concluida."
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/version"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-triggerer:
+    <<: *airflow-common
+    command: triggerer
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ---------------------------------------------------------------------------
+  # Container utilitario para rodar o pipeline sem o Airflow (ou etapas isoladas)
+  #   docker compose run --rm fpa-cli make wap
+  #   docker compose run --rm fpa-cli bash
+  fpa-cli:
+    <<: *airflow-common
+    profiles: ["cli"]
+    entrypoint: /bin/bash
+    command: ["-c", "make ajuda"]
+    depends_on: {}
+
+  # ---------------------------------------------------------------------------
+  # Documentacao do dbt (linhagem, colunas, testes, contratos, metricas)
+  dbt-docs:
+    <<: *airflow-common
+    profiles: ["docs"]
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        cd /opt/fpa/project/dbt_fpa
+        /opt/dbt-venv/bin/dbt deps --quiet
+        /opt/dbt-venv/bin/dbt docs generate --target dev --quiet
+        /opt/dbt-venv/bin/dbt docs serve --target dev --host 0.0.0.0 --port 8081 --no-browser
+    ports:
+      - "8081:8081"
+    depends_on: {}
+
+volumes:
+  postgres_data:
+  fpa_warehouse:

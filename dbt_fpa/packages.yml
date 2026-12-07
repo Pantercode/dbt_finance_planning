@@ -1,0 +1,6 @@
+# Pacotes externos do dbt.
+# dbt_utils: surrogate keys, testes genericos (unique_combination_of_columns,
+# expression_is_true, accepted_range) e utilitarios de SQL.
+packages:
+  - package: dbt-labs/dbt_utils
+    version: [">=1.3.0", "<2.0.0"]

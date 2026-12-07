@@ -1,0 +1,60 @@
+version: 2
+
+# =============================================================================
+# Saved queries: consultas padronizadas do Semantic Layer, versionadas junto com
+# as metricas. Executadas pelo Airflow (DAG fpa_relatorios_semanticos) apos cada
+# publicacao, gerando CSVs em warehouse/exports.
+#
+#   mf query --saved-query dre_mensal
+# =============================================================================
+
+saved_queries:
+  - name: dre_mensal
+    label: DRE Mensal (principais linhas)
+    description: Receita liquida, lucro bruto, EBITDA, lucro liquido e margens por mes.
+    query_params:
+      metrics:
+        - receita_liquida
+        - lucro_bruto
+        - ebitda
+        - lucro_liquido
+        - margem_bruta
+        - margem_ebitda
+      group_by:
+        - "TimeDimension('metric_time', 'month')"
+
+  - name: ebitda_previsto_vs_realizado
+    label: EBITDA Previsto x Realizado
+    description: EBITDA realizado, orcado e forecast vigente por mes, com atingimento.
+    query_params:
+      metrics:
+        - ebitda_realizado_comparavel
+        - ebitda_orcado
+        - ebitda_forecast
+        - variacao_ebitda_vs_orcado
+        - atingimento_ebitda_orcado
+      group_by:
+        - "TimeDimension('metric_time', 'month')"
+
+  - name: aging_por_faixa
+    label: Aging por Faixa
+    description: Carteira e PDD por faixa de aging em cada fim de mes.
+    query_params:
+      metrics:
+        - carteira_total
+        - pdd_requerida
+        - qtd_titulos_em_aberto
+      group_by:
+        - "TimeDimension('metric_time', 'month')"
+        - "Dimension('aging_item__faixa_aging_descricao')"
+
+  - name: inadimplencia_por_rating
+    label: Inadimplencia por Rating de Credito
+    query_params:
+      metrics:
+        - carteira_total
+        - carteira_vencida
+        - inadimplencia
+      group_by:
+        - "TimeDimension('metric_time', 'month')"
+        - "Dimension('cliente__rating_credito')"

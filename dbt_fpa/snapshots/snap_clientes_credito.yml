@@ -1,0 +1,25 @@
+version: 2
+
+# =============================================================================
+# Snapshot SCD tipo 2 das condicoes de credito dos clientes.
+# =============================================================================
+# O cadastro de clientes guarda apenas o estado ATUAL. Para responder perguntas
+# como "qual era o rating deste cliente quando o titulo foi emitido?" ou "quantos
+# clientes foram rebaixados no trimestre?", o snapshot registra cada mudanca de
+# rating, limite ou prazo com dbt_valid_from / dbt_valid_to.
+#
+# Estrategia "check": compara as colunas listadas a cada execucao.
+# =============================================================================
+
+snapshots:
+  - name: snap_clientes_credito
+    description: Historico (SCD2) de rating, limite de credito e prazo dos clientes.
+    relation: ref('stg_cob__clientes')
+    config:
+      unique_key: cliente_id
+      strategy: check
+      check_cols: ["rating_credito", "limite_credito", "prazo_padrao_dias"]
+      hard_deletes: invalidate
+    columns:
+      - name: cliente_id
+        data_tests: [not_null]

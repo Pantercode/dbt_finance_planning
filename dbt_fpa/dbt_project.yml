@@ -1,0 +1,151 @@
+# =============================================================================
+# Projeto dbt: fpa (Financial Planning & Analysis)
+# =============================================================================
+# Dominio: DRE gerencial, aging da carteira de cobranca (Credito e Cobranca) e
+# comparacao entre previsto (orcamento e forecast) e realizado.
+#
+# Camadas (ver docs/03_modelagem.md):
+#   staging       -> views 1:1 com as fontes, apenas limpeza e tipagem
+#   intermediate  -> regras de negocio reutilizaveis (ephemeral ou table)
+#   marts         -> tabelas publicas com contrato (data contract) e semantic models
+#   reports       -> tabelas prontas para consumo (DRE com subtotais, indicadores)
+#
+# Ambientes (targets em profiles.yml):
+#   dev    -> desenvolvimento local, banco warehouse/fpa_dev.duckdb
+#   audit  -> etapa WRITE do Write-Audit-Publish, banco warehouse/fpa_audit.duckdb
+#   prod   -> etapa PUBLISH, banco warehouse/fpa_prod.duckdb (somente via macro)
+# =============================================================================
+
+name: fpa
+version: "1.0.0"
+config-version: 2
+
+profile: fpa
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+  - "logs"
+
+# -----------------------------------------------------------------------------
+# Variaveis globais
+# -----------------------------------------------------------------------------
+vars:
+  # Janela (em dias) de reprocessamento do modelo incremental de lancamentos.
+  # Cobre lancamentos que chegam atrasados (late arriving data).
+  lookback_dias_incremental: 3
+
+  # Esquemas copiados do banco de auditoria para producao na etapa PUBLISH.
+  wap_esquemas_publicados: ["seeds", "marts", "reports", "snapshots"]
+
+  # Tolerancia (em reais) usada nos testes de conciliacao contabil.
+  tolerancia_conciliacao_brl: 1.00
+
+  # Primeiro e ultimo dia do calendario corporativo.
+  calendario_inicio: "2023-01-01"
+  calendario_fim: "2027-12-31"
+
+  # Aliquota usada apenas como referencia documental (o IR vem do razao).
+  aliquota_ir_csll: 0.34
+
+  # Configuracoes do MetricFlow (dbt Semantic Layer)
+  "dbt/semantic_layer":
+    enabled: true
+
+# -----------------------------------------------------------------------------
+# Hooks: registram cada execucao no esquema _wap (observabilidade)
+# -----------------------------------------------------------------------------
+on-run-end:
+  - "{{ registrar_execucao_dbt(results) }}"
+
+# -----------------------------------------------------------------------------
+# Configuracoes por pasta
+# -----------------------------------------------------------------------------
+models:
+  fpa:
+    +persist_docs:
+      relation: true
+      columns: true
+
+    staging:
+      +materialized: view
+      +schema: staging
+      +access: protected
+      +tags: ["staging"]
+
+    intermediate:
+      +materialized: ephemeral
+      +schema: intermediate
+      +access: protected
+      +group: fpa
+      +tags: ["intermediate"]
+
+    marts:
+      +materialized: table
+      +schema: marts
+      +tags: ["marts"]
+      financeiro:
+        +group: fpa
+      cobranca:
+        +group: credito_cobranca
+      planejamento:
+        +group: fpa
+      comum:
+        +group: fpa
+      semantica:
+        +group: fpa
+
+    reports:
+      +materialized: table
+      +schema: reports
+      +tags: ["reports"]
+      +group: fpa
+
+seeds:
+  fpa:
+    +schema: seeds
+    +tags: ["seeds"]
+    estrutura_dre:
+      +column_types:
+        linha_dre_id: varchar
+        ordem: integer
+        descricao: varchar
+        tipo_linha: varchar
+        destaque: boolean
+    composicao_dre:
+      +column_types:
+        linha_dre_id: varchar
+        componente_linha_dre_id: varchar
+    de_para_conta_dre:
+      +column_types:
+        conta_id: varchar
+        linha_dre_id: varchar
+        observacao: varchar
+    faixas_aging:
+      +column_types:
+        faixa_aging_id: varchar
+        descricao: varchar
+        dias_min: integer
+        dias_max: integer
+        ordem: integer
+        percentual_pdd: "decimal(6,4)"
+
+snapshots:
+  fpa:
+    +schema: snapshots
+
+data_tests:
+  fpa:
+    +severity: error
+    +store_failures: false
+
+flags:
+  send_anonymous_usage_stats: false
+  require_explicit_package_overrides_for_builtin_materializations: true

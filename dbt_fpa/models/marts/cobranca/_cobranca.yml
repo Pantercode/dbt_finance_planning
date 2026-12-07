@@ -1,0 +1,154 @@
+version: 2
+
+# =============================================================================
+# Marts de Credito e Cobranca (grupo credito_cobranca)
+# =============================================================================
+
+models:
+  # ---------------------------------------------------------------------------
+  - name: dim_cliente
+    description: Clientes com segmento, regiao, rating e condicoes de credito.
+    access: public
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: cliente_id
+        data_type: varchar
+        description: "{{ doc('cliente_id') }}"
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: cnpj
+        data_type: varchar
+        description: "{{ doc('cnpj') }}"
+        constraints:
+          - type: not_null
+          - type: unique
+          - type: check
+            expression: "length(cnpj) = 14"
+        data_tests: [unique, cnpj_valido]
+      - name: cnpj_formatado
+        data_type: varchar
+        description: CNPJ com mascara 00.000.000/0000-00, para relatorios.
+        constraints:
+          - type: not_null
+      - name: razao_social
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests: [unique]
+      - name: segmento
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["VAREJO", "ATACADO", "INDUSTRIA", "SETOR_PUBLICO"]
+      - name: uf
+        data_type: varchar
+      - name: regiao
+        data_type: varchar
+      - name: rating_credito
+        data_type: varchar
+        description: "{{ doc('rating_credito') }}"
+      - name: limite_credito
+        data_type: decimal(18,2)
+      - name: prazo_padrao_dias
+        data_type: integer
+      - name: data_cadastro
+        data_type: date
+
+  # ---------------------------------------------------------------------------
+  - name: fct_aging_carteira
+    description: >
+      Fotografia mensal da carteira de recebiveis: cada titulo em aberto em cada
+      fim de mes, com dias de atraso, faixa de aging e PDD pela matriz de perda
+      esperada. Permite analisar a evolucao historica da carteira.
+    access: public
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["data_base", "fatura_id"]
+      - dbt_utils.expression_is_true:
+          name: assert_aging_saldo_nao_excede_original
+          arguments:
+            expression: "saldo_aberto <= valor_original"
+    columns:
+      - name: aging_sk
+        data_type: varchar
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: data_base
+        data_type: date
+        description: "{{ doc('data_base') }}"
+        constraints:
+          - type: not_null
+      - name: fatura_id
+        data_type: varchar
+        description: "{{ doc('fatura_id') }}"
+        constraints:
+          - type: not_null
+      - name: cliente_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_cliente')
+                field: cliente_id
+      - name: unidade_negocio_id
+        data_type: varchar
+      - name: centro_custo_id
+        data_type: varchar
+      - name: data_emissao
+        data_type: date
+      - name: data_vencimento
+        data_type: date
+      - name: valor_original
+        data_type: decimal(18,2)
+      - name: valor_liquidado
+        data_type: decimal(18,2)
+        description: Pagamentos e baixas por perda ate a data-base.
+      - name: saldo_aberto
+        data_type: decimal(18,2)
+        description: Valor original menos valor liquidado. Sempre positivo.
+        constraints:
+          - type: not_null
+          - type: check
+            expression: "saldo_aberto > 0"
+        data_tests:
+          - conciliacao_entre_modelos:
+              name: assert_aging_concilia_com_contas_a_receber
+              config:
+                # Concilia a carteira com o saldo contabil da conta 1.1.02 em cada
+                # data-base. O modelo de apoio calcula o saldo acumulado do razao.
+                severity: error
+              arguments:
+                modelo_comparacao: ref('int_saldo_contas_receber_razao')
+                coluna_comparacao: saldo_contabil_brl
+                agrupar_por: ["data_base"]
+      - name: dias_atraso
+        data_type: integer
+        description: "{{ doc('dias_atraso') }}"
+      - name: faixa_aging_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: faixa_aging_descricao
+        data_type: varchar
+      - name: faixa_ordem
+        data_type: integer
+      - name: percentual_pdd
+        data_type: decimal(6,4)
+      - name: valor_pdd
+        data_type: decimal(18,2)
+        description: "{{ doc('pdd') }}"
+      - name: is_vencido
+        data_type: boolean

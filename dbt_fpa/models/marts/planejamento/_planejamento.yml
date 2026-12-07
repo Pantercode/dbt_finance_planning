@@ -1,0 +1,215 @@
+version: 2
+
+# =============================================================================
+# Marts de planejamento (grupo fpa): orcamento, forecast, orcado x realizado
+# e acuracia do forecast.
+# =============================================================================
+
+models:
+  # ---------------------------------------------------------------------------
+  - name: dim_versao_planejamento
+    description: Versoes aprovadas de orcamento e forecast.
+    access: public
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: versao_id
+        data_type: varchar
+        description: "{{ doc('versao_id') }}"
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: cenario
+        data_type: varchar
+      - name: ano_fiscal
+        data_type: integer
+      - name: mes_corte
+        data_type: integer
+        description: Ultimo mes realizado incluido na versao (0 para orcamento).
+      - name: descricao
+        data_type: varchar
+      - name: status
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              name: assert_apenas_versoes_aprovadas
+              arguments:
+                values: ["APROVADO"]
+      - name: data_aprovacao
+        data_type: date
+      - name: aprovado_por
+        data_type: varchar
+      - name: is_forecast_vigente
+        data_type: boolean
+        description: Forecast aprovado mais recente do ano fiscal.
+
+  # ---------------------------------------------------------------------------
+  - name: fct_planejamento
+    description: >
+      Valores de orcamento e forecasts aprovados, por mes, conta e centro de
+      custo, na convencao de sinais da DRE.
+    access: public
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: planejamento_sk
+        data_type: varchar
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: versao_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_versao_planejamento')
+                field: versao_id
+      - name: cenario
+        data_type: varchar
+      - name: ano_fiscal
+        data_type: integer
+      - name: mes_corte
+        data_type: integer
+      - name: mes_referencia
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: conta_id
+        data_type: varchar
+        description: Conta do ERP. Nulo indicaria codigo do planejamento sem de-para.
+        constraints:
+          - type: not_null
+      - name: centro_custo_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: unidade_negocio_id
+        data_type: varchar
+      - name: linha_dre_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: valor_brl
+        data_type: decimal(18,2)
+        description: "{{ doc('convencao_sinais_dre') }}"
+
+  # ---------------------------------------------------------------------------
+  - name: fct_orcado_vs_realizado
+    description: >
+      Comparacao entre previsto (orcamento e forecast vigente) e realizado por
+      mes, conta e centro de custo. Modelo VERSIONADO: a v2 (vigente) inclui o
+      forecast; a v1 foi depreciada e sera removida apos a deprecation_date.
+    access: public
+    latest_version: 2
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["mes_referencia", "conta_id", "centro_custo_id"]
+    columns:
+      - name: ovr_sk
+        data_type: varchar
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: mes_referencia
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: ano_fiscal
+        data_type: integer
+      - name: conta_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: centro_custo_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: unidade_negocio_id
+        data_type: varchar
+      - name: linha_dre_id
+        data_type: varchar
+      - name: mes_fechado
+        data_type: boolean
+        description: Verdadeiro se o mes ja possui realizado contabil.
+      - name: realizado_brl
+        data_type: decimal(18,2)
+      - name: orcado_brl
+        data_type: decimal(18,2)
+      - name: variacao_orcado_brl
+        data_type: decimal(18,2)
+        description: "{{ doc('variacao') }}"
+      - name: variacao_orcado_pct
+        data_type: double
+      - name: is_favoravel_orcado
+        data_type: boolean
+      - name: forecast_versao_id
+        data_type: varchar
+      - name: forecast_brl
+        data_type: decimal(18,2)
+      - name: variacao_forecast_brl
+        data_type: decimal(18,2)
+      - name: variacao_forecast_pct
+        data_type: double
+    versions:
+      - v: 2
+      - v: 1
+        deprecation_date: 2027-06-30
+        columns:
+          - include: all
+            exclude: [forecast_versao_id, forecast_brl, variacao_forecast_brl, variacao_forecast_pct]
+
+  # ---------------------------------------------------------------------------
+  - name: fct_acuracia_forecast
+    description: >
+      Erro de previsao de cada forecast aprovado nos meses projetados que ja foram
+      realizados, por linha da DRE e horizonte de previsao.
+    access: public
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: acuracia_sk
+        data_type: varchar
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [unique]
+      - name: versao_id
+        data_type: varchar
+      - name: ano_fiscal
+        data_type: integer
+      - name: mes_corte
+        data_type: integer
+      - name: mes_referencia
+        data_type: date
+      - name: horizonte_meses
+        data_type: integer
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 11
+      - name: linha_dre_id
+        data_type: varchar
+      - name: forecast_brl
+        data_type: decimal(18,2)
+      - name: realizado_brl
+        data_type: decimal(18,2)
+      - name: erro_brl
+        data_type: decimal(18,2)
+        description: Forecast menos realizado (positivo = previsao otimista).
+      - name: erro_absoluto_brl
+        data_type: decimal(18,2)
+      - name: erro_percentual_absoluto
+        data_type: double

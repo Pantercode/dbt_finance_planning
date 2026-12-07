@@ -1,0 +1,20 @@
+conta_id,linha_dre_id,observacao
+3.1.01,RECEITA_BRUTA,Venda de mercadorias (unidade Distribuicao)
+3.1.02,RECEITA_BRUTA,Prestacao de servicos (unidade Servicos)
+3.2.01,DEDUCOES,ICMS PIS COFINS e ISS sobre faturamento
+3.2.02,DEDUCOES,Devolucoes e abatimentos concedidos
+4.1.01,CUSTOS,CMV apurado no fechamento
+4.1.02,CUSTOS,Custo da equipe tecnica alocada em servicos
+5.1.01,DESPESAS_COMERCIAIS,Folha das areas comerciais logistica e marketing
+5.1.02,DESPESAS_COMERCIAIS,Comissoes provisionadas sobre vendas
+5.1.03,DESPESAS_COMERCIAIS,Campanhas e midia
+5.1.04,DESPESAS_COMERCIAIS,Fretes de entrega ao cliente
+5.2.01,DESPESAS_ADMINISTRATIVAS,Folha das areas de suporte
+5.2.02,DESPESAS_ADMINISTRATIVAS,Alugueis de escritorio e centro de distribuicao
+5.2.03,DESPESAS_ADMINISTRATIVAS,Licencas e infraestrutura (parte em USD)
+5.2.04,DESPESAS_ADMINISTRATIVAS,Consultorias auditoria e servicos juridicos
+5.2.05,PERDAS_CREDITO,Baixas de titulos incobraveis (perda efetiva)
+5.3.01,DEPRECIACAO_AMORTIZACAO,Depreciacao de imobilizado e amortizacao de intangivel
+6.1.01,RESULTADO_FINANCEIRO,Rendimentos de aplicacoes
+6.2.01,RESULTADO_FINANCEIRO,Juros tarifas bancarias e IOF
+7.1.01,IR_CSLL,Provisao mensal de IRPJ e CSLL

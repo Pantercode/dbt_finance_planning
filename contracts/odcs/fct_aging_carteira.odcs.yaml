@@ -1,0 +1,83 @@
+# =============================================================================
+# Data contract (ODCS v3) - Aging da carteira de recebiveis
+# Ver contracts/odcs/fct_dre_gerencial.odcs.yaml para a explicacao do formato.
+# =============================================================================
+
+apiVersion: v3.0.2
+kind: DataContract
+id: 5f0b6b3e-6f1a-4c4c-9a51-aging0000001
+name: aging_carteira_recebiveis
+version: 1.0.0
+status: active
+domain: credito_cobranca
+dataProduct: carteira_recebiveis
+tenant: aurora
+
+description:
+  purpose: >
+    Fotografia mensal de cada titulo em aberto, com faixa de atraso e provisao
+    para devedores duvidosos (PDD) pela matriz de perda esperada.
+  usage: Comite de credito, acompanhamento de inadimplencia, PDD gerencial e DSO.
+  limitations: >
+    A PDD e gerencial (nao contabilizada). Titulos sao baixados como perda apos
+    365 dias de atraso e deixam de aparecer na carteira.
+
+team:
+  - username: credito
+    role: owner
+    name: Time de Credito e Cobranca
+  - username: dados
+    role: data_engineer
+    name: Engenharia de Dados Financeiros
+
+support:
+  - channel: "#credito-dados"
+    tool: slack
+    url: https://chat.aurora.example/credito-dados
+
+schema:
+  - name: fct_aging_carteira
+    physicalName: marts.fct_aging_carteira
+    physicalType: table
+    businessName: Aging da carteira
+    description: Grao data-base (fim de mes) x fatura com saldo em aberto.
+    properties:
+      - {name: aging_sk, logicalType: string, physicalType: varchar, required: true, primaryKey: true}
+      - {name: data_base, logicalType: date, physicalType: date, required: true}
+      - {name: fatura_id, logicalType: string, physicalType: varchar, required: true}
+      - {name: cliente_id, logicalType: string, physicalType: varchar, required: true}
+      - {name: unidade_negocio_id, logicalType: string, physicalType: varchar, required: false}
+      - {name: centro_custo_id, logicalType: string, physicalType: varchar, required: false}
+      - {name: data_emissao, logicalType: date, physicalType: date, required: false}
+      - {name: data_vencimento, logicalType: date, physicalType: date, required: false}
+      - {name: valor_original, logicalType: number, physicalType: "decimal(18,2)", required: false}
+      - {name: valor_liquidado, logicalType: number, physicalType: "decimal(18,2)", required: false}
+      - {name: saldo_aberto, logicalType: number, physicalType: "decimal(18,2)", required: true,
+         description: "Sempre maior que zero."}
+      - {name: dias_atraso, logicalType: integer, physicalType: integer, required: false}
+      - {name: faixa_aging_id, logicalType: string, physicalType: varchar, required: true}
+      - {name: faixa_aging_descricao, logicalType: string, physicalType: varchar, required: false}
+      - {name: faixa_ordem, logicalType: integer, physicalType: integer, required: false}
+      - {name: percentual_pdd, logicalType: number, physicalType: "decimal(6,4)", required: false}
+      - {name: valor_pdd, logicalType: number, physicalType: "decimal(18,2)", required: false}
+      - {name: is_vencido, logicalType: boolean, physicalType: boolean, required: false}
+
+    quality:
+      - type: sql
+        description: Carteira concilia com o saldo contabil de Contas a Receber (1.1.02).
+        dimension: accuracy
+        query: "dbt test: assert_aging_concilia_com_contas_a_receber"
+        mustBe: 0
+      - type: library
+        description: Faixas, dias de atraso e PDD validos (Great Expectations).
+        dimension: validity
+        rule: expectationSuite
+        implementation: quality/expectativas/fct_aging_carteira.yml
+
+slaProperties:
+  - property: frequency
+    value: 1
+    unit: d
+  - property: retention
+    value: 5
+    unit: y

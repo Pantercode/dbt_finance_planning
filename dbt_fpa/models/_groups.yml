@@ -1,0 +1,21 @@
+version: 2
+
+# Grupos definem a "propriedade" (ownership) dos modelos. Combinados com
+# access (private / protected / public), controlam quem pode referenciar o que:
+#   private   -> apenas modelos do mesmo grupo
+#   protected -> qualquer modelo deste projeto
+#   public    -> qualquer projeto (dbt Mesh) e consumidores externos
+# Modelos public sao exatamente os que possuem contrato de dados aplicado.
+
+groups:
+  - name: fpa
+    owner:
+      name: Time de FP&A
+      email: fpa@aurora.example
+    description: Planejamento financeiro, DRE gerencial e orcado x realizado.
+
+  - name: credito_cobranca
+    owner:
+      name: Time de Credito e Cobranca
+      email: credito@aurora.example
+    description: Carteira de recebiveis, aging, PDD e indicadores de cobranca.

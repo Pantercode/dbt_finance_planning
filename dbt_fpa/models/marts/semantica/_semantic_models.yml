@@ -1,0 +1,203 @@
+version: 2
+
+# =============================================================================
+# dbt Semantic Layer (MetricFlow) - semantic models
+# =============================================================================
+# Um semantic model descreve um modelo dbt em termos de:
+#   entities   -> chaves de juncao (primary / foreign). MetricFlow usa as
+#                 entidades para descobrir joins sozinho.
+#   dimensions -> atributos para agrupar e filtrar (categoricos ou de tempo).
+#   measures   -> agregacoes basicas sobre as quais as metricas sao construidas.
+#
+# Referencia de nomes nas metricas e consultas:
+#   Dimension('<entidade>__<dimensao>')        ex.: Dimension('dre_item__linha_dre_id')
+#   TimeDimension('metric_time', 'month')      tempo padrao da metrica
+#
+# Ver docs/06_semantic_layer.md para exemplos de consulta com `mf query`.
+# =============================================================================
+
+semantic_models:
+
+  # ---------------------------------------------------------------------------
+  # DRE realizada
+  # ---------------------------------------------------------------------------
+  - name: dre
+    description: DRE gerencial realizada (mes x conta x centro de custo).
+    model: ref('fct_dre_gerencial')
+    defaults:
+      agg_time_dimension: mes_competencia
+    entities:
+      - name: dre_item
+        type: primary
+        expr: dre_sk
+      - name: conta
+        type: foreign
+        expr: conta_id
+      - name: centro_custo
+        type: foreign
+        expr: centro_custo_id
+    dimensions:
+      - name: mes_competencia
+        type: time
+        type_params:
+          time_granularity: month
+      - name: linha_dre_id
+        type: categorical
+      - name: unidade_negocio_id
+        type: categorical
+    measures:
+      - name: valor_dre
+        description: Soma dos valores da DRE (receitas +, despesas -).
+        agg: sum
+        expr: valor_brl
+
+  # ---------------------------------------------------------------------------
+  # Previsto x realizado
+  # ---------------------------------------------------------------------------
+  - name: orcado_vs_realizado
+    description: Realizado, orcado e forecast vigente no mesmo grao.
+    model: ref('fct_orcado_vs_realizado')
+    defaults:
+      agg_time_dimension: mes_referencia
+    entities:
+      - name: ovr
+        type: primary
+        expr: ovr_sk
+      - name: conta
+        type: foreign
+        expr: conta_id
+      - name: centro_custo
+        type: foreign
+        expr: centro_custo_id
+    dimensions:
+      - name: mes_referencia
+        type: time
+        type_params:
+          time_granularity: month
+      - name: linha_dre_id
+        type: categorical
+      - name: mes_fechado
+        type: categorical
+      - name: forecast_versao_id
+        type: categorical
+    measures:
+      - name: valor_realizado_comparavel
+        description: Realizado no grao do planejamento (anos com orcamento).
+        agg: sum
+        expr: realizado_brl
+      - name: valor_orcado
+        agg: sum
+        expr: orcado_brl
+      - name: valor_forecast
+        agg: sum
+        expr: forecast_brl
+
+  # ---------------------------------------------------------------------------
+  # Aging da carteira (saldos: medidas SEMI-ADITIVAS)
+  # ---------------------------------------------------------------------------
+  # Saldos de carteira nao podem ser somados ao longo do tempo (somar o saldo de
+  # janeiro com o de fevereiro nao faz sentido). non_additive_dimension instrui o
+  # MetricFlow a usar apenas a ULTIMA data-base de cada periodo consultado.
+  - name: aging
+    description: Fotografia mensal da carteira de recebiveis.
+    model: ref('fct_aging_carteira')
+    defaults:
+      agg_time_dimension: data_base
+    entities:
+      - name: aging_item
+        type: primary
+        expr: aging_sk
+      - name: cliente
+        type: foreign
+        expr: cliente_id
+      - name: centro_custo
+        type: foreign
+        expr: centro_custo_id
+    dimensions:
+      - name: data_base
+        type: time
+        type_params:
+          time_granularity: day
+      - name: faixa_aging_id
+        type: categorical
+      - name: faixa_aging_descricao
+        type: categorical
+      - name: is_vencido
+        type: categorical
+    measures:
+      - name: saldo_carteira
+        agg: sum
+        expr: saldo_aberto
+        non_additive_dimension:
+          name: data_base
+          window_choice: max
+      - name: saldo_vencido
+        agg: sum
+        expr: "case when is_vencido then saldo_aberto else 0 end"
+        non_additive_dimension:
+          name: data_base
+          window_choice: max
+      - name: saldo_vencido_90
+        agg: sum
+        expr: "case when dias_atraso > 90 then saldo_aberto else 0 end"
+        non_additive_dimension:
+          name: data_base
+          window_choice: max
+      - name: pdd_requerida_medida
+        agg: sum
+        expr: valor_pdd
+        non_additive_dimension:
+          name: data_base
+          window_choice: max
+      - name: titulos_em_aberto
+        agg: count_distinct
+        expr: fatura_id
+        non_additive_dimension:
+          name: data_base
+          window_choice: max
+
+  # ---------------------------------------------------------------------------
+  # Dimensoes conformadas
+  # ---------------------------------------------------------------------------
+  - name: contas
+    description: Plano de contas com linha da DRE.
+    model: ref('dim_conta')
+    entities:
+      - name: conta
+        type: primary
+        expr: conta_id
+    dimensions:
+      - name: conta_descricao
+        type: categorical
+      - name: grupo_contabil
+        type: categorical
+      - name: linha_dre_descricao
+        type: categorical
+
+  - name: centros_custo
+    description: Centros de custo e unidades de negocio.
+    model: ref('dim_centro_custo')
+    entities:
+      - name: centro_custo
+        type: primary
+        expr: centro_custo_id
+    dimensions:
+      - name: centro_custo_nome
+        type: categorical
+      - name: unidade_negocio_nome
+        type: categorical
+
+  - name: clientes
+    description: Clientes com segmento, regiao e rating.
+    model: ref('dim_cliente')
+    entities:
+      - name: cliente
+        type: primary
+        expr: cliente_id
+    dimensions:
+      - name: segmento
+        type: categorical
+      - name: regiao
+        type: categorical
+      - name: rating_credito
+        type: categorical

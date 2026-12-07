@@ -1,0 +1,247 @@
+version: 2
+
+# =============================================================================
+# Metricas do dbt Semantic Layer (MetricFlow)
+# =============================================================================
+# Tipos usados:
+#   simple      -> uma medida, opcionalmente filtrada
+#   derived     -> expressao sobre outras metricas (inclui offset temporal)
+#   ratio       -> numerador / denominador (agregados separadamente)
+#   cumulative  -> acumulado no periodo (grain_to_date = acumulado no ano)
+#
+# Todas as metricas da DRE partem da MESMA medida (valor_dre) com filtros por
+# linha da DRE. Isso garante que "EBITDA" signifique a mesma coisa em qualquer
+# relatorio, planilha ou BI que consulte o Semantic Layer.
+# =============================================================================
+
+metrics:
+
+  # ---------------------------------------------------------------------------
+  # DRE realizada
+  # ---------------------------------------------------------------------------
+  - name: receita_bruta
+    label: Receita Bruta
+    description: Faturamento bruto de mercadorias e servicos.
+    type: simple
+    type_params:
+      measure: valor_dre
+    filter: "{{ Dimension('dre_item__linha_dre_id') }} = 'RECEITA_BRUTA'"
+
+  - name: receita_liquida
+    label: Receita Liquida
+    description: Receita bruta menos impostos sobre vendas e devolucoes.
+    type: simple
+    type_params:
+      measure: valor_dre
+    filter: "{{ Dimension('dre_item__linha_dre_id') }} in ('RECEITA_BRUTA', 'DEDUCOES')"
+
+  - name: lucro_bruto
+    label: Lucro Bruto
+    type: simple
+    type_params:
+      measure: valor_dre
+    filter: "{{ Dimension('dre_item__linha_dre_id') }} in ('RECEITA_BRUTA', 'DEDUCOES', 'CUSTOS')"
+
+  - name: ebitda
+    label: EBITDA
+    description: Resultado operacional antes de depreciacao, amortizacao, juros e impostos.
+    type: simple
+    type_params:
+      measure: valor_dre
+    filter: >-
+      {{ Dimension('dre_item__linha_dre_id') }} in ('RECEITA_BRUTA', 'DEDUCOES', 'CUSTOS',
+      'DESPESAS_COMERCIAIS', 'DESPESAS_ADMINISTRATIVAS', 'PERDAS_CREDITO')
+
+  - name: despesas_operacionais
+    label: Despesas Operacionais (SG&A)
+    description: Despesas comerciais e administrativas (valor negativo).
+    type: simple
+    type_params:
+      measure: valor_dre
+    filter: "{{ Dimension('dre_item__linha_dre_id') }} in ('DESPESAS_COMERCIAIS', 'DESPESAS_ADMINISTRATIVAS')"
+
+  - name: lucro_liquido
+    label: Lucro Liquido
+    description: Soma de todas as linhas da DRE.
+    type: simple
+    type_params:
+      measure: valor_dre
+
+  - name: margem_bruta
+    label: Margem Bruta (%)
+    type: derived
+    type_params:
+      expr: lucro_bruto / receita_liquida
+      metrics:
+        - name: lucro_bruto
+        - name: receita_liquida
+
+  - name: margem_ebitda
+    label: Margem EBITDA (%)
+    type: derived
+    type_params:
+      expr: ebitda / receita_liquida
+      metrics:
+        - name: ebitda
+        - name: receita_liquida
+
+  - name: margem_liquida
+    label: Margem Liquida (%)
+    type: derived
+    type_params:
+      expr: lucro_liquido / receita_liquida
+      metrics:
+        - name: lucro_liquido
+        - name: receita_liquida
+
+  - name: receita_liquida_acumulada_ano
+    label: Receita Liquida Acumulada no Ano (YTD)
+    type: cumulative
+    type_params:
+      measure:
+        name: valor_dre
+        filter: "{{ Dimension('dre_item__linha_dre_id') }} in ('RECEITA_BRUTA', 'DEDUCOES')"
+      cumulative_type_params:
+        grain_to_date: year
+        period_agg: last
+
+  - name: ebitda_acumulado_ano
+    label: EBITDA Acumulado no Ano (YTD)
+    type: cumulative
+    type_params:
+      measure:
+        name: valor_dre
+        filter: >-
+          {{ Dimension('dre_item__linha_dre_id') }} in ('RECEITA_BRUTA', 'DEDUCOES', 'CUSTOS',
+          'DESPESAS_COMERCIAIS', 'DESPESAS_ADMINISTRATIVAS', 'PERDAS_CREDITO')
+      cumulative_type_params:
+        grain_to_date: year
+        period_agg: last
+
+  - name: crescimento_receita_liquida_yoy
+    label: Crescimento da Receita Liquida vs Ano Anterior (%)
+    description: Receita liquida do periodo contra o mesmo periodo do ano anterior.
+    type: derived
+    type_params:
+      expr: (receita_liquida - receita_liquida_ano_anterior) / receita_liquida_ano_anterior
+      metrics:
+        - name: receita_liquida
+        - name: receita_liquida
+          offset_window: 1 year
+          alias: receita_liquida_ano_anterior
+
+  # ---------------------------------------------------------------------------
+  # Previsto x realizado (somente meses fechados nas comparacoes)
+  # ---------------------------------------------------------------------------
+  - name: ebitda_orcado
+    label: EBITDA Orcado
+    type: simple
+    type_params:
+      measure: valor_orcado
+    filter: >-
+      {{ Dimension('ovr__linha_dre_id') }} in ('RECEITA_BRUTA', 'DEDUCOES', 'CUSTOS',
+      'DESPESAS_COMERCIAIS', 'DESPESAS_ADMINISTRATIVAS', 'PERDAS_CREDITO')
+
+  - name: ebitda_forecast
+    label: EBITDA Forecast Vigente
+    type: simple
+    type_params:
+      measure: valor_forecast
+    filter: >-
+      {{ Dimension('ovr__linha_dre_id') }} in ('RECEITA_BRUTA', 'DEDUCOES', 'CUSTOS',
+      'DESPESAS_COMERCIAIS', 'DESPESAS_ADMINISTRATIVAS', 'PERDAS_CREDITO')
+
+  - name: ebitda_realizado_comparavel
+    label: EBITDA Realizado (base de comparacao)
+    type: simple
+    type_params:
+      measure: valor_realizado_comparavel
+    filter: >-
+      {{ Dimension('ovr__linha_dre_id') }} in ('RECEITA_BRUTA', 'DEDUCOES', 'CUSTOS',
+      'DESPESAS_COMERCIAIS', 'DESPESAS_ADMINISTRATIVAS', 'PERDAS_CREDITO')
+
+  - name: variacao_ebitda_vs_orcado
+    label: Variacao do EBITDA vs Orcado (R$)
+    description: Realizado - orcado, apenas meses fechados. Positivo = favoravel.
+    type: derived
+    type_params:
+      expr: ebitda_realizado_comparavel - ebitda_orcado
+      metrics:
+        - name: ebitda_realizado_comparavel
+          filter: "{{ Dimension('ovr__mes_fechado') }}"
+        - name: ebitda_orcado
+          filter: "{{ Dimension('ovr__mes_fechado') }}"
+
+  - name: atingimento_ebitda_orcado
+    label: Atingimento do EBITDA Orcado (%)
+    type: ratio
+    type_params:
+      numerator:
+        name: ebitda_realizado_comparavel
+        filter: "{{ Dimension('ovr__mes_fechado') }}"
+      denominator:
+        name: ebitda_orcado
+        filter: "{{ Dimension('ovr__mes_fechado') }}"
+
+  - name: receita_liquida_orcada
+    label: Receita Liquida Orcada
+    type: simple
+    type_params:
+      measure: valor_orcado
+    filter: "{{ Dimension('ovr__linha_dre_id') }} in ('RECEITA_BRUTA', 'DEDUCOES')"
+
+  - name: receita_liquida_forecast
+    label: Receita Liquida Forecast Vigente
+    type: simple
+    type_params:
+      measure: valor_forecast
+    filter: "{{ Dimension('ovr__linha_dre_id') }} in ('RECEITA_BRUTA', 'DEDUCOES')"
+
+  # ---------------------------------------------------------------------------
+  # Credito e cobranca (saldos semi-aditivos)
+  # ---------------------------------------------------------------------------
+  - name: carteira_total
+    label: Carteira Total em Aberto
+    type: simple
+    type_params:
+      measure: saldo_carteira
+
+  - name: carteira_vencida
+    label: Carteira Vencida
+    type: simple
+    type_params:
+      measure: saldo_vencido
+
+  - name: inadimplencia
+    label: Inadimplencia (% vencido)
+    type: ratio
+    type_params:
+      numerator: carteira_vencida
+      denominator: carteira_total
+
+  - name: inadimplencia_90
+    label: Inadimplencia acima de 90 dias (%)
+    type: derived
+    type_params:
+      expr: vencido_90 / carteira_total
+      metrics:
+        - name: vencido_90
+        - name: carteira_total
+
+  - name: vencido_90
+    label: Carteira Vencida ha mais de 90 dias
+    type: simple
+    type_params:
+      measure: saldo_vencido_90
+
+  - name: pdd_requerida
+    label: PDD Requerida (perda esperada)
+    type: simple
+    type_params:
+      measure: pdd_requerida_medida
+
+  - name: qtd_titulos_em_aberto
+    label: Quantidade de Titulos em Aberto
+    type: simple
+    type_params:
+      measure: titulos_em_aberto

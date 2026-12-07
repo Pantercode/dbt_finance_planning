@@ -1,0 +1,10 @@
+# =============================================================================
+# Dependencias instaladas no ambiente Python do PROPRIO Airflow.
+# Mantenha esta lista minima: dbt, MetricFlow e Great Expectations ficam no
+# virtualenv isolado /opt/dbt-venv (requirements-dbt.txt) e sao chamados como
+# executaveis, evitando conflitos com as dependencias do Airflow.
+# =============================================================================
+
+# Astronomer Cosmos: renderiza o projeto dbt como um TaskGroup do Airflow
+# (uma task por modelo/seed/snapshot, com seus testes).
+astronomer-cosmos>=1.14,<2
