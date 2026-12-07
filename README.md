@@ -23,9 +23,20 @@ portfólio:
 | **Great Expectations** | GX Core 1.x com 5 suítes declarativas em YAML, severidade crítica ou alerta, executadas sobre o banco de auditoria | [docs/08_qualidade_great_expectations.md](docs/08_qualidade_great_expectations.md) |
 | **Write-Audit-Publish** | Bancos DuckDB separados para auditoria e produção, auditoria com impressão digital das tabelas e publicação atômica em uma única transação | [docs/05_write_audit_publish.md](docs/05_write_audit_publish.md) |
 
-Os dados são **sintéticos e determinísticos** (empresa fictícia "Aurora Distribuidora
-S.A."), gerados para que as conciliações contábeis fechem de verdade. Ver
-[docs/10_dados_sinteticos.md](docs/10_dados_sinteticos.md).
+Os dados são **sintéticos** (empresa fictícia "Aurora Distribuidora S.A."), gerados
+por [scripts/generate_data.py](scripts/generate_data.py) para que as conciliações
+contábeis fechem de verdade. O gerador tem duas camadas:
+
+* **Cenário** (o que acontece com o negócio: crescimento, sazonalidade, choques de
+  vendas e custo, piora de crédito, metas do orçamento e carteira de clientes). Por
+  padrão é usado um **cenário embutido e determinístico**, o mesmo do Airflow, do
+  `make wap` e do CI. Opcionalmente, o **Google Gemini** (`--gemini`) cria um cenário
+  novo e coerente, que passa pela mesma validação de faixas.
+* **Motor** (como o cenário vira dado contábil): sempre determinístico e controlado
+  pela semente. O Gemini **nunca** gera lançamentos diretamente, então os testes de
+  conciliação continuam passando com qualquer cenário.
+
+Ver [docs/10_dados_sinteticos.md](docs/10_dados_sinteticos.md).
 
 ---
 
@@ -161,6 +172,30 @@ bash scripts/wap_pipeline.sh
 
 > Python 3.13 e 3.14 ainda não são suportados por todas as dependências do dbt.
 > Use 3.12 (é a versão da imagem Docker e do CI).
+
+### Gerando um cenário com o Google Gemini (opcional)
+
+Sem configuração nenhuma, o pipeline usa o cenário padrão. Para um cenário novo,
+defina `GEMINI_API_KEY` no `.env` (e, se quiser, `GEMINI_MODEL`, uma lista de
+modelos separada por vírgulas tentados em ordem) e gere os dados:
+
+```bash
+python scripts/generate_data.py --gemini
+python scripts/generate_data.py --gemini --instrucao "crise de crédito no varejo a partir de 2025-09"
+python scripts/generate_data.py --cenario data/raw/_cenario.json   # reproduz uma execução
+
+# depois, rode as etapas sem regerar os dados
+make deps contratos write audit publish semantica
+```
+
+* `make wap` e a DAG `fpa_wap_pipeline` regeram os dados com o cenário padrão
+  e sobrescrevem o cenário do Gemini. Por isso, use as etapas isoladas acima.
+* O cenário usado é sempre gravado em `<saida>/_cenario.json`, para reprodução.
+* Se o Gemini não responder, o gerador avisa e volta ao cenário padrão; use
+  `--exigir-gemini` para falhar em vez disso.
+* Com um cenário diferente, os números e a história descritos em
+  [O que observar nos resultados](#o-que-observar-nos-resultados) mudam, e os
+  alertas do Great Expectations podem ser outros.
 
 ### Consultando os resultados
 
